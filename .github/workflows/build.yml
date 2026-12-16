@@ -1,0 +1,36 @@
+name: build-dll
+on: workflow_dispatch   # run it by hand from the Actions tab
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      VCPKG_ROOT: C:\vcpkg-full
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg $env:VCPKG_ROOT
+          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        run: cmake --preset x64-release
+
+      - name: Build
+        run: cmake --build --preset x64-release
+
+      - name: Collect DLL
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out_dll | Out-Null
+          Get-ChildItem -Recurse out\build -Filter CreatureTraits.dll | Copy-Item -Destination out_dll
+          Get-ChildItem -Recurse out\build -Filter CreatureTraits.pdb | Copy-Item -Destination out_dll
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CreatureTraits-dll
+          path: out_dll/*
