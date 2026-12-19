@@ -40,7 +40,7 @@ namespace CreatureTraits
             if (!target) return;
             const Profile* prof = ProfileForActor(target);  // null for player / unmanaged
             if (!prof) return;
-            auto* obj = a_wep->GetObject();
+            auto* obj = a_wep->object;  // (GetObject is a Windows macro)
             auto* weapon = obj ? obj->As<RE::TESObjectWEAP>() : nullptr;
             if (!weapon || !weapon->IsMelee()) return;
 
