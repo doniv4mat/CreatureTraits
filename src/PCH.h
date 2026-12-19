@@ -13,6 +13,12 @@
 #include <spdlog/sinks/basic_file_sink.h>
 
 #include <algorithm>
+#include <array>
+#include <iterator>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+#include <string_view>
 #include <cstdint>
 #include <filesystem>
 #include <format>

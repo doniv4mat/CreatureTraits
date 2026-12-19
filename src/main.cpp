@@ -1,4 +1,5 @@
 #include "WeaponDump.h"
+#include "Traits.h"
 
 namespace
 {
@@ -25,6 +26,11 @@ namespace
         if (g_dumped) return;
         g_dumped = true;
         CreatureTraits::DumpWeapons();
+        CreatureTraits::Database db;
+        if (CreatureTraits::LoadDatabase(db)) {
+            SKSE::log::info("Data loaded OK, {} problem(s)", db.problems);
+        }
+        CreatureTraits::DumpRaces(db);
     }
 
     void OnSKSEMessage(SKSE::MessagingInterface::Message* a_msg)
@@ -42,7 +48,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version              = { 0, 1, 0, 0 },
+    .Version              = { 0, 2, 0, 0 },
     .Name                 = "CreatureTraits",
     .Author               = "doniv4mat",
     .RuntimeCompatibility = SKSE::VersionIndependence::AddressLibrary)
@@ -51,7 +57,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
     SKSE::Init(a_skse);
     InitializeLogging();
-    SKSE::log::info("CreatureTraits v0.1.0 loading (weapon dump only, no gameplay changes)");
+    SKSE::log::info("CreatureTraits v0.2.0 loading (weapon dump, race dump, data loader; no gameplay changes)");
 
     if (auto* messaging = SKSE::GetMessagingInterface()) {
         messaging->RegisterListener(OnSKSEMessage);
