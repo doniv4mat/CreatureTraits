@@ -7,7 +7,9 @@ namespace CreatureTraits
     {
         const Database*       g_db = nullptr;
         std::size_t           g_lines = 0;
-        constexpr std::size_t kMaxLines = 300;
+        constexpr std::size_t kMaxLines = 150;
+        std::unordered_map<RE::FormID, const WeaponType*> g_cache;
+        std::mutex            g_cacheMutex;
 
         std::string Lower(std::string s)
         {
@@ -15,7 +17,24 @@ namespace CreatureTraits
             return s;
         }
 
-        std::string WeaponKey(const RE::TESObjectWEAP* w)
+        const char* AnimName(RE::WEAPON_TYPE a_t)
+        {
+            switch (a_t) {
+            case RE::WEAPON_TYPE::kHandToHandMelee: return "handtohandmelee";
+            case RE::WEAPON_TYPE::kOneHandSword:    return "onehandsword";
+            case RE::WEAPON_TYPE::kOneHandDagger:   return "onehanddagger";
+            case RE::WEAPON_TYPE::kOneHandAxe:      return "onehandaxe";
+            case RE::WEAPON_TYPE::kOneHandMace:     return "onehandmace";
+            case RE::WEAPON_TYPE::kTwoHandSword:    return "twohandsword";
+            case RE::WEAPON_TYPE::kTwoHandAxe:      return "twohandaxe";
+            case RE::WEAPON_TYPE::kBow:             return "bow";
+            case RE::WEAPON_TYPE::kStaff:           return "staff";
+            case RE::WEAPON_TYPE::kCrossbow:        return "crossbow";
+            default:                                return "unknown";
+            }
+        }
+
+        std::string OverrideKey(const RE::TESObjectWEAP* w)
         {
             auto* file = w->GetFile(0);
             if (!file) return {};
@@ -25,6 +44,65 @@ namespace CreatureTraits
             return Lower(std::string(file->GetFilename())) + "|" + std::format("{:06x}", local);
         }
 
+        const WeaponType* TypeByName(const std::string& a_lower)
+        {
+            const auto it = g_db->weaponTypes.find(a_lower);
+            return it == g_db->weaponTypes.end() ? nullptr : &it->second;
+        }
+
+        const WeaponType* Compute(const RE::TESObjectWEAP* w)
+        {
+            // 1) per-weapon override
+            const auto key = OverrideKey(w);
+            if (!key.empty()) {
+                const auto it = g_db->weaponByKey.find(key);
+                if (it != g_db->weaponByKey.end()) return TypeByName(it->second);
+            }
+            // 2) rules in priority order
+            std::unordered_set<std::string> kws;
+            for (std::uint32_t i = 0; i < w->numKeywords; ++i) {
+                auto* k = w->keywords ? w->keywords[i] : nullptr;
+                if (!k) continue;
+                const char* e = k->GetFormEditorID();
+                if (e && *e) kws.insert(Lower(e));
+            }
+            const char* nm = w->GetName();
+            const std::string name = Lower(nm ? nm : "");
+            const std::string anim = AnimName(w->weaponData.animationType.get());
+            for (const auto& r : g_db->rules) {
+                bool hit = false;
+                switch (r.kind) {
+                case Rule::Kind::Keyword:       hit = kws.contains(r.pattern); break;
+                case Rule::Kind::NameIs:        hit = !name.empty() && name == r.pattern; break;
+                case Rule::Kind::NameContains:  hit = !name.empty() && name.find(r.pattern) != std::string::npos; break;
+                case Rule::Kind::AnimationType: hit = anim == r.pattern; break;
+                }
+                if (hit) return TypeByName(r.type);
+            }
+            return TypeByName("vanilla");
+        }
+    }
+
+    void SetWeaponDatabase(const Database& a_db) { g_db = &a_db; }
+
+    const WeaponType* ClassifyWeapon(const RE::TESObjectWEAP* a_weapon)
+    {
+        if (!a_weapon || !g_db) return nullptr;
+        std::lock_guard lk(g_cacheMutex);
+        const auto id = a_weapon->GetFormID();
+        if (const auto it = g_cache.find(id); it != g_cache.end()) return it->second;
+        const auto* t = Compute(a_weapon);
+        g_cache[id] = t;
+        return t;
+    }
+
+    bool IsSilverWeapon(const RE::TESObjectWEAP* a_weapon)
+    {
+        return a_weapon && (a_weapon->HasKeywordString("WeapMaterialSilver") || a_weapon->HasKeywordString("OCF_MatContainsSilver"));
+    }
+
+    namespace
+    {
         class HitSink : public RE::BSTEventSink<RE::TESHitEvent>
         {
         public:
@@ -35,40 +113,19 @@ namespace CreatureTraits
                 auto* target = a_ev->target.get();
                 if (!cause || !target || !cause->IsPlayerRef()) return RE::BSEventNotifyControl::kContinue;
 
-                std::string what = "other";
-                std::string cls  = "-";
+                std::string what = "other", cls = "-";
                 if (auto* form = RE::TESForm::LookupByID(a_ev->source)) {
                     if (auto* w = form->As<RE::TESObjectWEAP>()) {
-                        const auto key = WeaponKey(w);
-                        const auto it  = g_db->weaponByKey.find(key);
                         const char* nm = w->GetName();
-                        what = std::string("weapon '") + (nm ? nm : "?") + "'";
-                        if (key.empty()) cls = "NOT CLASSIFIED (no source file: player-made or temporary form)";
-                        else if (it == g_db->weaponByKey.end()) cls = "NOT CLASSIFIED (" + key + " not in Weapons.csv)";
-                        else {
-                            const auto& wt = g_db->weaponTypes.at(it->second);
-                            cls = std::format("{} {}/{}/{}", wt.name, wt.slash, wt.pierce, wt.blunt);
-                        }
-                    } else if (form->As<RE::SpellItem>()) {
-                        what = "spell";
-                    }
+                        what = std::string("weapon '") + (nm ? nm : "?") + "'" + (IsSilverWeapon(w) ? " [silver]" : "");
+                        if (const auto* wt = ClassifyWeapon(w)) cls = std::format("{} {}/{}/{}", wt->name, wt->slash, wt->pierce, wt->blunt);
+                        else cls = "UNCLASSIFIED";
+                    } else if (form->As<RE::SpellItem>()) what = "spell";
                 }
                 if (a_ev->projectile) what += " (projectile)";
-
-                std::string prof = "-";
-                if (auto* actor = target->As<RE::Actor>()) {
-                    if (auto* race = actor->GetRace()) {
-                        const char* eid = race->GetFormEditorID();
-                        if (eid) {
-                            const auto it = g_db->raceById.find(Lower(eid));
-                            if (it != g_db->raceById.end()) prof = it->second.profile.empty() ? "(unassigned)" : it->second.profile;
-                            else prof = std::string("(race ") + eid + " not in Races.csv)";
-                        }
-                    }
-                }
                 const char* tn = target->GetName();
                 ++g_lines;
-                SKSE::log::info("Hit: {} class [{}] -> {} profile [{}]{}{}{}{}", what, cls, tn ? tn : "?", prof,
+                SKSE::log::info("Hit: {} class [{}] -> {}{}{}{}{}", what, cls, tn ? tn : "?",
                     a_ev->flags.any(RE::TESHitEvent::Flag::kPowerAttack) ? " POWER" : "",
                     a_ev->flags.any(RE::TESHitEvent::Flag::kSneakAttack) ? " SNEAK" : "",
                     a_ev->flags.any(RE::TESHitEvent::Flag::kBashAttack) ? " BASH" : "",
@@ -84,7 +141,7 @@ namespace CreatureTraits
         g_db = &a_db;
         if (auto* holder = RE::ScriptEventSourceHolder::GetSingleton()) {
             holder->AddEventSink<RE::TESHitEvent>(&g_sink);
-            SKSE::log::info("HitLog: listening for player hits (log only, no damage change)");
+            SKSE::log::info("HitLog: listening for player hits (log only)");
         }
     }
 }

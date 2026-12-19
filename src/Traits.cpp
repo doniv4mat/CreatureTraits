@@ -189,26 +189,54 @@ namespace CreatureTraits
             if (wt.name.empty()) continue;
             try { wt.slash = std::stoi(Trim(row[1])); wt.pierce = std::stoi(Trim(row[2])); wt.blunt = std::stoi(Trim(row[3])); }
             catch (...) { SKSE::log::warn("WeaponTypes.csv line {}: bad numbers for '{}', ignored", r + 1, wt.name); ++a_db.problems; continue; }
-            if (wt.slash + wt.pierce + wt.blunt != 0 && wt.slash + wt.pierce + wt.blunt != 100)
-                SKSE::log::warn("WeaponTypes.csv: '{}' weights sum to {} (expected 100 or 0)", wt.name, wt.slash + wt.pierce + wt.blunt);
+            const int sum = wt.slash + wt.pierce + wt.blunt;
+            if (sum != 0 && sum != 100)
+                SKSE::log::warn("WeaponTypes.csv: '{}' weights sum to {} (expected 100 or 0)", wt.name, sum);
             a_db.weaponTypes[Lower(wt.name)] = wt;
         }
         SKSE::log::info("WeaponTypes.csv: {} types", a_db.weaponTypes.size());
 
+        // ---- Rules.csv: priority,kind,pattern,type ----
         rows.clear();
-        if (!ReadCsv(kDir / "Weapons.csv", rows) || rows.empty()) {
-            SKSE::log::error("Weapons.csv not found or empty");
+        if (!ReadCsv(kDir / "Rules.csv", rows) || rows.empty()) {
+            SKSE::log::error("Rules.csv not found or empty");
             return false;
         }
-        std::size_t unknown = 0;
         for (std::size_t r = 1; r < rows.size(); ++r) {
             const auto& row = rows[r];
-            if (row.size() < 3) continue;
-            const auto type = Lower(Trim(row[2]));
-            if (!a_db.weaponTypes.contains(type)) { ++unknown; continue; }
-            a_db.weaponByKey[Lower(Trim(row[0])) + "|" + Lower(Trim(row[1]))] = type;
+            if (row.size() < 4) continue;
+            Rule ru;
+            try { ru.priority = std::stoi(Trim(row[0])); } catch (...) { continue; }
+            const auto k = Lower(Trim(row[1]));
+            if      (k == "keyword")      ru.kind = Rule::Kind::Keyword;
+            else if (k == "nameis")       ru.kind = Rule::Kind::NameIs;
+            else if (k == "namecontains") ru.kind = Rule::Kind::NameContains;
+            else if (k == "animationtype") ru.kind = Rule::Kind::AnimationType;
+            else { SKSE::log::warn("Rules.csv line {}: unknown kind '{}', ignored", r + 1, k); ++a_db.problems; continue; }
+            ru.pattern = Lower(Trim(row[2]));
+            ru.type    = Lower(Trim(row[3]));
+            if (ru.pattern.empty()) continue;
+            if (!a_db.weaponTypes.contains(ru.type)) {
+                SKSE::log::warn("Rules.csv line {}: unknown weapon type '{}', ignored", r + 1, ru.type);
+                ++a_db.problems; continue;
+            }
+            a_db.rules.push_back(std::move(ru));
         }
-        SKSE::log::info("Weapons.csv: {} weapons classified ({} rows with unknown type skipped)", a_db.weaponByKey.size(), unknown);
+        std::stable_sort(a_db.rules.begin(), a_db.rules.end(), [](const Rule& x, const Rule& y) { return x.priority < y.priority; });
+        SKSE::log::info("Rules.csv: {} rules", a_db.rules.size());
+
+        // ---- WeaponOverrides.csv (optional): plugin,localFormID,type ----
+        rows.clear();
+        if (ReadCsv(kDir / "WeaponOverrides.csv", rows)) {
+            for (std::size_t r = 1; r < rows.size(); ++r) {
+                const auto& row = rows[r];
+                if (row.size() < 3) continue;
+                const auto type = Lower(Trim(row[2]));
+                if (!a_db.weaponTypes.contains(type)) { SKSE::log::warn("WeaponOverrides.csv line {}: unknown type '{}'", r + 1, type); ++a_db.problems; continue; }
+                a_db.weaponByKey[Lower(Trim(row[0])) + "|" + Lower(Trim(row[1]))] = type;
+            }
+        }
+        SKSE::log::info("WeaponOverrides.csv: {} overrides", a_db.weaponByKey.size());
         return true;
     }
 

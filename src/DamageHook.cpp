@@ -1,0 +1,133 @@
+#include "DamageHook.h"
+#include "Apply.h"
+#include "Weapons.h"
+
+namespace CreatureTraits
+{
+    namespace
+    {
+        std::atomic<bool>     g_ready{ false };
+        std::atomic<std::size_t> g_logged{ 0 };
+        constexpr std::size_t kMaxLog = 200;
+
+        // Final multiplier for one melee hit on a managed creature.
+        float ComputeFactor(const Profile& p, const WeaponType* wt, bool silver, bool enchanted)
+        {
+            auto val = [&](Trait t) { return p.value[t].value_or(0); };
+            auto fam = [&](Trait t) {
+                const int r = val(t);
+                return r >= 0 ? 1.0f - std::min(r, 99) / 100.0f : 1.0f + (-r) / 100.0f;
+            };
+            float f = 1.0f;
+            if (wt) {
+                const int sum = wt->slash + wt->pierce + wt->blunt;
+                if (sum > 0) {
+                    f = (wt->slash * fam(kSlash) + wt->pierce * fam(kPierce) + wt->blunt * fam(kBlunt)) / static_cast<float>(sum);
+                }
+            }
+            const int  normal  = val(kNormal);
+            const bool special = silver || (val(kEnchSpecial) == 1 && enchanted);
+            if (normal > 0 && !special) f *= 1.0f - std::min(normal, 99) / 100.0f;
+            const int s = val(kSilver);
+            if (silver && s > 0) f *= 1.0f + s / 100.0f;
+            return f;
+        }
+
+        void Adjust(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
+        {
+            if (!g_ready.load(std::memory_order_relaxed) || !a_hit || !a_tgt || !a_wep) return;
+            auto* target = a_tgt->As<RE::Actor>();
+            if (!target) return;
+            const Profile* prof = ProfileForActor(target);  // null for player / unmanaged
+            if (!prof) return;
+            auto* obj = a_wep->GetObject();
+            auto* weapon = obj ? obj->As<RE::TESObjectWEAP>() : nullptr;
+            if (!weapon || !weapon->IsMelee()) return;
+
+            const WeaponType* wt = ClassifyWeapon(weapon);
+            const bool silver = IsSilverWeapon(weapon);
+            const bool ench   = a_wep->IsEnchanted() || weapon->formEnchanting != nullptr;
+            const float f = ComputeFactor(*prof, wt, silver, ench);
+            if (std::fabs(f - 1.0f) < 0.001f) return;
+
+            const float before = a_hit->totalDamage;
+            a_hit->totalDamage    *= f;
+            a_hit->physicalDamage *= f;
+
+            if (g_logged.load() < kMaxLog) {
+                ++g_logged;
+                const char* an = a_src ? a_src->GetName() : nullptr;
+                const char* wn = weapon->GetName();
+                const char* tn = target->GetName();
+                SKSE::log::info("Damage: {} '{}' [{}{}{}] -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f})",
+                    an ? an : "?", wn ? wn : "?", wt ? wt->name : "?", silver ? ", silver" : "", ench ? ", enchanted" : "",
+                    tn ? tn : "?", prof->name, f, before, a_hit->totalDamage);
+            }
+        }
+
+        struct Hooks
+        {
+            static void Pop1(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
+            {
+                _Pop1(a_this, a_src, a_tgt, a_wep, a_off);
+                Adjust(a_this, a_src, a_tgt, a_wep);
+            }
+            static void Pop2(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
+            {
+                _Pop2(a_this, a_src, a_tgt, a_wep, a_off);
+                Adjust(a_this, a_src, a_tgt, a_wep);
+            }
+            static inline REL::Relocation<decltype(Pop1)> _Pop1;
+            static inline REL::Relocation<decltype(Pop2)> _Pop2;
+        };
+
+        // The patched byte must be a CALL (E8) to HitData::Populate, or to another plugin's trampoline (FF 25).
+        bool CheckCallSite(std::uintptr_t a_site, std::uintptr_t a_populate, const char* a_name)
+        {
+            const auto* p = reinterpret_cast<const std::uint8_t*>(a_site);
+            if (p[0] != 0xE8) {
+                SKSE::log::error("DamageHook: {} is not a CALL (byte {:02X}), hook skipped", a_name, p[0]);
+                return false;
+            }
+            std::int32_t rel;
+            std::memcpy(&rel, p + 1, sizeof(rel));
+            const std::uintptr_t dst = a_site + 5 + static_cast<std::intptr_t>(rel);
+            if (dst == a_populate) { SKSE::log::info("DamageHook: {} verified (calls HitData::Populate)", a_name); return true; }
+            const auto* d = reinterpret_cast<const std::uint8_t*>(dst);
+            if (d[0] == 0xFF && d[1] == 0x25) { SKSE::log::info("DamageHook: {} already hooked by another plugin, chaining", a_name); return true; }
+            SKSE::log::error("DamageHook: {} calls an unexpected function, hook skipped", a_name);
+            return false;
+        }
+    }
+
+    bool InstallDamageHooks()
+    {
+        REL::Relocation<std::uintptr_t> populate{ RELOCATION_ID(42832, 44001) };
+        REL::Relocation<std::uintptr_t> hitActor{ RELOCATION_ID(37673, 38627) };       // HitActor
+        REL::Relocation<std::uintptr_t> swingTarget{ RELOCATION_ID(37674, 38628) };    // CalculateCurrentHitTargetForWeaponSwing
+        const std::uintptr_t site1 = hitActor.address()    + REL::Relocate(0x1B7, 0x1C6);
+        const std::uintptr_t site2 = swingTarget.address() + REL::Relocate(0xEB, 0x110);
+
+        const bool ok1 = CheckCallSite(site1, populate.address(), "HitActor call site");
+        const bool ok2 = CheckCallSite(site2, populate.address(), "WeaponSwing call site");
+        if (!ok1 && !ok2) { SKSE::log::error("DamageHook: no verified call site, weapon damage stays vanilla"); return false; }
+
+        auto& tramp = SKSE::GetTrampoline();
+        if (ok1) Hooks::_Pop1 = tramp.write_call<5>(site1, Hooks::Pop1);
+        if (ok2) Hooks::_Pop2 = tramp.write_call<5>(site2, Hooks::Pop2);
+        SKSE::log::info("DamageHook: installed ({} call site(s))", (ok1 ? 1 : 0) + (ok2 ? 1 : 0));
+        return true;
+    }
+
+    void EnableDamage(const Database& a_db)
+    {
+        SetWeaponDatabase(a_db);
+        if (std::filesystem::exists("Data\\SKSE\\Plugins\\CreatureTraits\\NoDamage.txt") ||
+            std::filesystem::exists("Data\\SKSE\\Plugins\\CreatureTraits\\Disabled.txt")) {
+            SKSE::log::info("DamageHook: NoDamage.txt/Disabled.txt found, weapon damage NOT changed");
+            return;
+        }
+        g_ready = true;
+        SKSE::log::info("DamageHook: weapon damage scaling ACTIVE (melee only)");
+    }
+}

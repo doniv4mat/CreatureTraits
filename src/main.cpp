@@ -2,6 +2,7 @@
 #include "Traits.h"
 #include "Apply.h"
 #include "Weapons.h"
+#include "DamageHook.h"
 
 namespace
 {
@@ -36,6 +37,7 @@ namespace
         CreatureTraits::DumpRaces(db);
         CreatureTraits::StartApplying(db);
         CreatureTraits::StartHitLog(db);
+        CreatureTraits::EnableDamage(db);
     }
 
     void OnSKSEMessage(SKSE::MessagingInterface::Message* a_msg)
@@ -53,7 +55,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version              = { 0, 4, 0, 0 },
+    .Version              = { 0, 5, 0, 0 },
     .Name                 = "CreatureTraits",
     .Author               = "doniv4mat",
     .RuntimeCompatibility = SKSE::VersionIndependence::AddressLibrary)
@@ -62,7 +64,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
     SKSE::Init(a_skse);
     InitializeLogging();
-    SKSE::log::info("CreatureTraits v0.4.0 loading (resists + weapon hit log; weapon damage not yet changed)");
+    SKSE::AllocTrampoline(64);
+    SKSE::log::info("CreatureTraits v0.5.0 loading (resists + melee weapon damage scaling)");
+
+    CreatureTraits::InstallDamageHooks();
 
     if (auto* messaging = SKSE::GetMessagingInterface()) {
         messaging->RegisterListener(OnSKSEMessage);

@@ -42,13 +42,23 @@ with open(os.path.join(out,'WeaponTypes.csv'),'w',newline='',encoding='utf-8') a
     for r in range(2, WT.max_row+1):
         if WT.cell(r,1).value and len(str(WT.cell(r,1).value))<40:
             w.writerow([WT.cell(r,1).value, WT.cell(r,2).value or 0, WT.cell(r,3).value or 0, WT.cell(r,4).value or 0]); k+=1
+# Rules (runtime weapon classification: keywords / names / animation type)
+RU = wb['Rules']
+with open(os.path.join(out,'Rules.csv'),'w',newline='',encoding='utf-8') as f:
+    w = csv.writer(f); w.writerow(['priority','kind','pattern','type'])
+    q=0
+    for r in range(2, RU.max_row+1):
+        pr, kd, pt, ty = (RU.cell(r,c).value for c in range(1,5))
+        if isinstance(pr,(int,float)) and kd and pt and ty:
+            w.writerow([int(pr), kd, pt, ty]); q+=1
+# Per-weapon overrides picked in the Weapons tab ("Override (pick a type)" column)
 W = wb['Weapons']
 wh = {str(W.cell(1,c).value).strip(): c for c in range(1, W.max_column+1)}
-cp, cid, cft = wh['Plugin'], wh['FormID (local)'], wh['Final type']
-with open(os.path.join(out,'Weapons.csv'),'w',newline='',encoding='utf-8') as f:
+cp, cid, cov = wh['Plugin'], wh['FormID (local)'], wh['Override (pick a type)']
+with open(os.path.join(out,'WeaponOverrides.csv'),'w',newline='',encoding='utf-8') as f:
     w = csv.writer(f); w.writerow(['plugin','localFormID','type'])
     n=0
     for r in range(2, W.max_row+1):
-        if W.cell(r,cp).value and W.cell(r,cft).value:
-            w.writerow([W.cell(r,cp).value, W.cell(r,cid).value, W.cell(r,cft).value]); n+=1
-print(f'WeaponTypes.csv: {k} types, Weapons.csv: {n} weapons')
+        if W.cell(r,cp).value and W.cell(r,cov).value:
+            w.writerow([W.cell(r,cp).value, W.cell(r,cid).value, W.cell(r,cov).value]); n+=1
+print(f'WeaponTypes.csv: {k} types, Rules.csv: {q} rules, WeaponOverrides.csv: {n} overrides')

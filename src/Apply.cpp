@@ -119,6 +119,15 @@ namespace CreatureTraits
         }
     }
 
+    const Profile* ProfileForActor(RE::Actor* a_actor)
+    {
+        if (!a_actor || a_actor->IsPlayerRef()) return nullptr;
+        auto* race = a_actor->GetRace();
+        if (!race) return nullptr;
+        const auto it = g_raceProfile.find(race->GetFormID());
+        return it == g_raceProfile.end() ? nullptr : it->second;
+    }
+
     void StartApplying(const Database& a_db)
     {
         if (std::filesystem::exists("Data\\SKSE\\Plugins\\CreatureTraits\\Disabled.txt")) {

@@ -36,10 +36,20 @@ namespace CreatureTraits
         int         slash = 0, pierce = 0, blunt = 0;  // weights, sum 100 (0/0/0 = vanilla, no split)
     };
 
+    struct Rule
+    {
+        enum class Kind { Keyword, NameIs, NameContains, AnimationType };
+        int         priority = 0;
+        Kind        kind = Kind::Keyword;
+        std::string pattern;  // lowercase
+        std::string type;     // lowercase weapon type name
+    };
+
     struct Database
     {
+        std::vector<Rule>                             rules;          // sorted by priority (stable)
         std::unordered_map<std::string, WeaponType>   weaponTypes;    // lowercase type name
-        std::unordered_map<std::string, std::string>  weaponByKey;    // "plugin|LOCALID" (lowercase) -> lowercase type name
+        std::unordered_map<std::string, std::string>  weaponByKey;    // overrides only: "plugin|LOCALID" (lowercase) -> lowercase type name
         std::vector<Profile>                          profiles;
         std::unordered_map<std::string, std::size_t>  profileByName;  // lowercase name -> index
         std::unordered_map<std::string, RaceEntry>    raceById;       // lowercase editorID -> entry
@@ -50,7 +60,7 @@ namespace CreatureTraits
     // Every problem is written to CreatureTraits.log; bad values are ignored (treated as blank).
     bool LoadDatabase(Database& a_db);
 
-    // Reads WeaponTypes.csv and Weapons.csv from the same folder (needed for weapon damage).
+    // Reads WeaponTypes.csv, Rules.csv and (optional) WeaponOverrides.csv from the same folder.
     bool LoadWeaponData(Database& a_db);
 
     // Writes RaceDump.csv: every race in the load order, its keywords and how it resolved

@@ -8,4 +8,7 @@ namespace CreatureTraits
     // again (or after a save/load) never stacks.
     // a_db must outlive the game session. Does nothing if Disabled.txt exists next to the CSVs.
     void StartApplying(const Database& a_db);
+
+    // Profile of a managed creature's race, or nullptr (player, unmanaged or unknown race).
+    const Profile* ProfileForActor(RE::Actor* a_actor);
 }
