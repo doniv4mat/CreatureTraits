@@ -9,7 +9,7 @@ set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(CreatureTraits VERSION 0.3.0 LANGUAGES CXX)
+project(CreatureTraits VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,6 +33,7 @@ set(SOURCES
     src/WeaponDump.h src/WeaponDump.cpp
     src/Traits.h src/Traits.cpp
     src/Apply.h src/Apply.cpp
+    src/Weapons.h src/Weapons.cpp
     src/main.cpp
 )
 

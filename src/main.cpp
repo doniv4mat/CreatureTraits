@@ -1,6 +1,7 @@
 #include "WeaponDump.h"
 #include "Traits.h"
 #include "Apply.h"
+#include "Weapons.h"
 
 namespace
 {
@@ -31,8 +32,10 @@ namespace
         if (CreatureTraits::LoadDatabase(db)) {
             SKSE::log::info("Data loaded OK, {} problem(s)", db.problems);
         }
+        CreatureTraits::LoadWeaponData(db);
         CreatureTraits::DumpRaces(db);
         CreatureTraits::StartApplying(db);
+        CreatureTraits::StartHitLog(db);
     }
 
     void OnSKSEMessage(SKSE::MessagingInterface::Message* a_msg)
@@ -50,7 +53,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version              = { 0, 3, 1, 0 },
+    .Version              = { 0, 4, 0, 0 },
     .Name                 = "CreatureTraits",
     .Author               = "doniv4mat",
     .RuntimeCompatibility = SKSE::VersionIndependence::AddressLibrary)
@@ -59,7 +62,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
     SKSE::Init(a_skse);
     InitializeLogging();
-    SKSE::log::info("CreatureTraits v0.3.1 loading (resist values for managed creatures; weapon damage not yet)");
+    SKSE::log::info("CreatureTraits v0.4.0 loading (resists + weapon hit log; weapon damage not yet changed)");
 
     if (auto* messaging = SKSE::GetMessagingInterface()) {
         messaging->RegisterListener(OnSKSEMessage);

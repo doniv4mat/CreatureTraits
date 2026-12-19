@@ -33,3 +33,22 @@ with open(os.path.join(out,'Races.csv'),'w',newline='',encoding='utf-8') as f:
         if R.cell(r,1).value:
             w.writerow([R.cell(r,1).value, R.cell(r,2).value, R.cell(r,3).value or '']); m+=1
 print(f'Profiles.csv: {n} profiles, Races.csv: {m} races -> {out}')
+
+# ---- weapon tables ----
+WT = wb['WeaponTypes']
+with open(os.path.join(out,'WeaponTypes.csv'),'w',newline='',encoding='utf-8') as f:
+    w = csv.writer(f); w.writerow(['type','slash','pierce','blunt'])
+    k=0
+    for r in range(2, WT.max_row+1):
+        if WT.cell(r,1).value and len(str(WT.cell(r,1).value))<40:
+            w.writerow([WT.cell(r,1).value, WT.cell(r,2).value or 0, WT.cell(r,3).value or 0, WT.cell(r,4).value or 0]); k+=1
+W = wb['Weapons']
+wh = {str(W.cell(1,c).value).strip(): c for c in range(1, W.max_column+1)}
+cp, cid, cft = wh['Plugin'], wh['FormID (local)'], wh['Final type']
+with open(os.path.join(out,'Weapons.csv'),'w',newline='',encoding='utf-8') as f:
+    w = csv.writer(f); w.writerow(['plugin','localFormID','type'])
+    n=0
+    for r in range(2, W.max_row+1):
+        if W.cell(r,cp).value and W.cell(r,cft).value:
+            w.writerow([W.cell(r,cp).value, W.cell(r,cid).value, W.cell(r,cft).value]); n+=1
+print(f'WeaponTypes.csv: {k} types, Weapons.csv: {n} weapons')

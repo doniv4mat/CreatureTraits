@@ -174,6 +174,44 @@ namespace CreatureTraits
         return true;
     }
 
+    bool LoadWeaponData(Database& a_db)
+    {
+        std::vector<std::vector<std::string>> rows;
+        if (!ReadCsv(kDir / "WeaponTypes.csv", rows) || rows.empty()) {
+            SKSE::log::error("WeaponTypes.csv not found or empty");
+            return false;
+        }
+        for (std::size_t r = 1; r < rows.size(); ++r) {
+            const auto& row = rows[r];
+            if (row.size() < 4) continue;
+            WeaponType wt;
+            wt.name = Trim(row[0]);
+            if (wt.name.empty()) continue;
+            try { wt.slash = std::stoi(Trim(row[1])); wt.pierce = std::stoi(Trim(row[2])); wt.blunt = std::stoi(Trim(row[3])); }
+            catch (...) { SKSE::log::warn("WeaponTypes.csv line {}: bad numbers for '{}', ignored", r + 1, wt.name); ++a_db.problems; continue; }
+            if (wt.slash + wt.pierce + wt.blunt != 0 && wt.slash + wt.pierce + wt.blunt != 100)
+                SKSE::log::warn("WeaponTypes.csv: '{}' weights sum to {} (expected 100 or 0)", wt.name, wt.slash + wt.pierce + wt.blunt);
+            a_db.weaponTypes[Lower(wt.name)] = wt;
+        }
+        SKSE::log::info("WeaponTypes.csv: {} types", a_db.weaponTypes.size());
+
+        rows.clear();
+        if (!ReadCsv(kDir / "Weapons.csv", rows) || rows.empty()) {
+            SKSE::log::error("Weapons.csv not found or empty");
+            return false;
+        }
+        std::size_t unknown = 0;
+        for (std::size_t r = 1; r < rows.size(); ++r) {
+            const auto& row = rows[r];
+            if (row.size() < 3) continue;
+            const auto type = Lower(Trim(row[2]));
+            if (!a_db.weaponTypes.contains(type)) { ++unknown; continue; }
+            a_db.weaponByKey[Lower(Trim(row[0])) + "|" + Lower(Trim(row[1]))] = type;
+        }
+        SKSE::log::info("Weapons.csv: {} weapons classified ({} rows with unknown type skipped)", a_db.weaponByKey.size(), unknown);
+        return true;
+    }
+
     void DumpRaces(const Database& a_db)
     {
         auto* dh  = RE::TESDataHandler::GetSingleton();
