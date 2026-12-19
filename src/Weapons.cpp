@@ -121,9 +121,23 @@ namespace CreatureTraits
                         what = std::string("weapon '") + (nm ? nm : "?") + "'" + (IsSilverWeapon(w) ? " [silver]" : "");
                         if (const auto* wt = ClassifyWeapon(w)) cls = std::format("{} {}/{}/{}", wt->name, wt->slash, wt->pierce, wt->blunt);
                         else cls = "UNCLASSIFIED";
-                    } else if (form->As<RE::SpellItem>()) what = "spell";
+                    } else if (auto* am = form->As<RE::TESAmmo>()) {
+                        const char* nm = am->GetName();
+                        what = std::string("AMMO '") + (nm ? nm : "?") + "'";
+                        cls = "ammo";
+                    } else if (auto* sp = form->As<RE::SpellItem>()) {
+                        const char* nm = sp->GetName();
+                        what = std::string("spell '") + (nm ? nm : "?") + "'";
+                        cls = "spell";
+                    }
                 }
-                if (what == "other" || what == "spell") return RE::BSEventNotifyControl::kContinue;  // keep the log readable: weapons only
+                // Probe: keep a few spell/other lines so ranged can be told apart from magic; otherwise weapons/ammo only.
+                if (what == "other" || cls == "spell") {
+                    static int s_extra = 0;
+                    if (s_extra >= 25) return RE::BSEventNotifyControl::kContinue;
+                    ++s_extra;
+                    if (what == "other") what = std::format("other source {:08X}", a_ev->source);
+                }
                 if (a_ev->projectile) what += " (projectile)";
                 const char* tn = target->GetName();
                 std::string extra;

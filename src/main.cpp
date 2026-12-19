@@ -3,6 +3,7 @@
 #include "Apply.h"
 #include "Weapons.h"
 #include "DamageHook.h"
+#include "RangedProbe.h"
 
 namespace
 {
@@ -55,7 +56,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version              = { 0, 6, 0, 0 },
+    .Version              = { 0, 7, 0, 0 },
     .Name                 = "CreatureTraits",
     .Author               = "doniv4mat",
     .RuntimeCompatibility = SKSE::VersionIndependence::AddressLibrary)
@@ -64,10 +65,11 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
     SKSE::Init(a_skse);
     InitializeLogging();
-    SKSE::AllocTrampoline(64);
-    SKSE::log::info("CreatureTraits v0.6.0 loading (resists + melee weapon damage + actor rules for ghosts)");
+    SKSE::AllocTrampoline(256);
+    SKSE::log::info("CreatureTraits v0.7.0 loading (resists + melee weapon damage + actor rules + ranged PROBE, log only)");
 
     CreatureTraits::InstallDamageHooks();
+    CreatureTraits::InstallRangedProbe();
 
     if (auto* messaging = SKSE::GetMessagingInterface()) {
         messaging->RegisterListener(OnSKSEMessage);
