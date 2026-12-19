@@ -1,5 +1,7 @@
 #include "Apply.h"
 #include "WeaponDump.h"
+#include <chrono>
+#include <thread>
 
 namespace CreatureTraits
 {
@@ -23,7 +25,8 @@ namespace CreatureTraits
 
         const Database*                                          g_db = nullptr;
         std::unordered_map<RE::FormID, const Profile*>           g_raceProfile;  // managed races only
-        std::size_t                                              g_logged = 0, g_applied = 0, g_touched = 0;
+        std::size_t                                              g_logged = 0, g_applied = 0, g_touched = 0, g_drift = 0;
+        std::unordered_map<RE::FormID, bool>                     g_seen;  // actors already set once this session
         constexpr std::size_t                                    kMaxLogLines = 150;
 
         void BuildRaceCache()
@@ -55,6 +58,8 @@ namespace CreatureTraits
             if (it == g_raceProfile.end()) return;
             const Profile& prof = *it->second;
 
+            const bool seenBefore = g_seen.contains(a_actor->GetFormID());
+            g_seen[a_actor->GetFormID()] = true;
             ++g_touched;
             auto* owner = a_actor->AsActorValueOwner();
             if (!owner) return;
@@ -67,11 +72,12 @@ namespace CreatureTraits
                 if (std::fabs(delta) < 0.5f) continue;              // already there
                 owner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kPermanent, r.av, delta);
                 ++g_applied;
+                if (seenBefore) ++g_drift;
                 if (g_logged < kMaxLogLines) {
                     ++g_logged;
                     const char* nm = a_actor->GetName();
-                    SKSE::log::info("Apply: {} [{:08X}] race {} profile '{}' {}: {} -> {} (now {})",
-                        nm ? nm : "?", a_actor->GetFormID(), race->GetFormEditorID() ? race->GetFormEditorID() : "?", prof.name,
+                    SKSE::log::info("Apply{}: {} [{:08X}] race {} profile '{}' {}: {} -> {} (now {})",
+                        seenBefore ? " (CHANGED BY ANOTHER SOURCE, re-set)" : "", nm ? nm : "?", a_actor->GetFormID(), race->GetFormEditorID() ? race->GetFormEditorID() : "?", prof.name,
                         r.name, before, target, owner->GetActorValue(r.av));
                 }
             }
@@ -89,6 +95,28 @@ namespace CreatureTraits
             }
         };
         LoadSink g_sink;
+
+        void Sweep()
+        {
+            auto* pl = RE::ProcessLists::GetSingleton();
+            auto* pc = RE::PlayerCharacter::GetSingleton();
+            if (!pl || !pc || !pc->GetParentCell()) return;
+            for (auto& h : pl->highActorHandles) {
+                if (auto a = h.get()) ApplyToActor(a.get());
+            }
+        }
+
+        // Another mod's ability can be added to an actor AFTER it loaded; a light sweep every
+        // 2 seconds re-checks nearby actors (cheap, idempotent: only changes values that moved).
+        void StartSweeper()
+        {
+            std::thread([] {
+                while (true) {
+                    std::this_thread::sleep_for(std::chrono::seconds(2));
+                    if (auto* t = SKSE::GetTaskInterface()) t->AddTask([] { Sweep(); });
+                }
+            }).detach();
+        }
     }
 
     void StartApplying(const Database& a_db)
@@ -112,5 +140,6 @@ namespace CreatureTraits
             }
         }
         SKSE::log::info("Apply: initial sweep touched {} actors, changed {} values", g_touched, g_applied);
+        StartSweeper();
     }
 }
