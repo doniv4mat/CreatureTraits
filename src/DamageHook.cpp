@@ -8,10 +8,10 @@ namespace CreatureTraits
     {
         std::atomic<bool>     g_ready{ false };
         std::atomic<std::size_t> g_logged{ 0 };
-        constexpr std::size_t kMaxLog = 200;
+        constexpr std::size_t kMaxLog = 300;
 
         // Final multiplier for one melee hit on a managed creature.
-        float ComputeFactor(const Profile& p, const WeaponType* wt, bool silver, bool enchanted)
+        float ComputeFactor(const Profile& p, const WeaponType* wt, bool silver, bool enchanted, bool skipNormal)
         {
             auto val = [&](Trait t) { return p.value[t].value_or(0); };
             auto fam = [&](Trait t) {
@@ -27,7 +27,7 @@ namespace CreatureTraits
             }
             const int  normal  = val(kNormal);
             const bool special = silver || (val(kEnchSpecial) == 1 && enchanted);
-            if (normal > 0 && !special) f *= 1.0f - std::min(normal, 99) / 100.0f;
+            if (normal > 0 && !special && !skipNormal) f *= 1.0f - std::min(normal, 99) / 100.0f;
             const int s = val(kSilver);
             if (silver && s > 0) f *= 1.0f + s / 100.0f;
             return f;
@@ -35,19 +35,30 @@ namespace CreatureTraits
 
         void Adjust(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
         {
-            if (!g_ready.load(std::memory_order_relaxed) || !a_hit || !a_tgt || !a_wep) return;
+            if (!g_ready.load(std::memory_order_relaxed) || !a_hit || !a_tgt) return;
             auto* target = a_tgt->As<RE::Actor>();
             if (!target) return;
             const Profile* prof = ProfileForActor(target);  // null for player / unmanaged
             if (!prof) return;
-            auto* obj = a_wep->object;  // (GetObject is a Windows macro)
-            auto* weapon = obj ? obj->As<RE::TESObjectWEAP>() : nullptr;
-            if (!weapon || !weapon->IsMelee()) return;
 
-            const WeaponType* wt = ClassifyWeapon(weapon);
-            const bool silver = IsSilverWeapon(weapon);
-            const bool ench   = a_wep->IsEnchanted() || weapon->formEnchanting != nullptr;
-            const float f = ComputeFactor(*prof, wt, silver, ench);
+            RE::TESObjectWEAP* weapon  = nullptr;
+            bool               unarmed = false;
+            if (a_wep) {
+                auto* obj = a_wep->object;  // (GetObject is a Windows macro)
+                weapon = obj ? obj->As<RE::TESObjectWEAP>() : nullptr;
+                if (!weapon || weapon->IsStaff()) return;
+            } else {
+                if (!a_src || !a_src->As<RE::Actor>()) return;  // no weapon: only count real unarmed attacks by actors
+                unarmed = true;
+            }
+            const bool ranged = weapon && (weapon->IsBow() || weapon->IsCrossbow());
+            if (weapon && !ranged && !weapon->IsMelee()) return;
+
+            const WeaponType* wt = unarmed ? FindWeaponType("unarmed") : ClassifyWeapon(weapon);
+            // Ranged: normal-weapon and silver rules are skipped for now (the arrow is not known at this point).
+            const bool silver = weapon && !ranged && IsSilverWeapon(weapon);
+            const bool ench   = weapon && !ranged && (a_wep->IsEnchanted() || weapon->formEnchanting != nullptr);
+            const float f = ComputeFactor(*prof, wt, silver, ench, ranged);
             if (std::fabs(f - 1.0f) < 0.001f) return;
 
             const float before = a_hit->totalDamage;
@@ -57,10 +68,10 @@ namespace CreatureTraits
             if (g_logged.load() < kMaxLog) {
                 ++g_logged;
                 const char* an = a_src ? a_src->GetName() : nullptr;
-                const char* wn = weapon->GetName();
+                const char* wn = weapon ? weapon->GetName() : "(fists)";
                 const char* tn = target->GetName();
-                SKSE::log::info("Damage: {} '{}' [{}{}{}] -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f})",
-                    an ? an : "?", wn ? wn : "?", wt ? wt->name : "?", silver ? ", silver" : "", ench ? ", enchanted" : "",
+                SKSE::log::info("Damage: {} '{}' [{}{}{}{}] -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f})",
+                    an ? an : "?", wn ? wn : "?", wt ? wt->name : "?", ranged ? ", ranged" : "", silver ? ", silver" : "", ench ? ", enchanted" : "",
                     tn ? tn : "?", prof->name, f, before, a_hit->totalDamage);
             }
         }
@@ -119,6 +130,11 @@ namespace CreatureTraits
         return true;
     }
 
+    void ApplyHitScaling(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
+    {
+        Adjust(a_hit, a_src, a_tgt, a_wep);
+    }
+
     void EnableDamage(const Database& a_db)
     {
         SetWeaponDatabase(a_db);
@@ -128,6 +144,6 @@ namespace CreatureTraits
             return;
         }
         g_ready = true;
-        SKSE::log::info("DamageHook: weapon damage scaling ACTIVE (melee only)");
+        SKSE::log::info("DamageHook: weapon damage scaling ACTIVE (melee, ranged, unarmed)");
     }
 }

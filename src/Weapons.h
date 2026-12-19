@@ -11,6 +11,9 @@ namespace CreatureTraits
     // Results are cached per weapon form.
     const WeaponType* ClassifyWeapon(const RE::TESObjectWEAP* a_weapon);
 
+    // Weapon type by its lower-case name ("unarmed", "bow", ...), or nullptr.
+    const WeaponType* FindWeaponType(const std::string& a_lowerName);
+
     // WeapMaterialSilver / OCF_MatContainsSilver keyword.
     bool IsSilverWeapon(const RE::TESObjectWEAP* a_weapon);
 

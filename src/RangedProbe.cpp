@@ -1,11 +1,12 @@
 #include "RangedProbe.h"
+#include "DamageHook.h"
 
 namespace CreatureTraits
 {
     namespace
     {
         constexpr int kSlots    = 6;
-        constexpr int kMaxLines = 150;
+        constexpr int kMaxLines = 60;
         std::atomic<int> g_lines{ 0 };
         std::uintptr_t   g_rva[kSlots]{};
 
@@ -24,7 +25,7 @@ namespace CreatureTraits
                 const char* kind = !w ? "not a weapon" : w->IsBow() ? "bow" : w->IsCrossbow() ? "crossbow" : w->IsMelee() ? "melee" : "other";
                 wdesc = std::format("'{}' ({})", wn ? wn : "?", kind);
             }
-            SKSE::log::info("Probe: site#{} (RVA 0x{:X}) player hit '{}' with {}: total {:.1f} physical {:.1f}",
+            SKSE::log::info("Hit route: site#{} (RVA 0x{:X}) player hit '{}' with {}: total {:.1f} physical {:.1f}",
                 a_slot, g_rva[a_slot], tn ? tn : "?", wdesc, a_hit->totalDamage, a_hit->physicalDamage);
         }
 
@@ -33,7 +34,8 @@ namespace CreatureTraits
         {
             static void Fn(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
             {
-                orig(a_this, a_src, a_tgt, a_wep, a_off);   // vanilla behaviour first, unchanged
+                orig(a_this, a_src, a_tgt, a_wep, a_off);   // vanilla first
+                ApplyHitScaling(a_this, a_src, a_tgt, a_wep);  // then our scaling (bow / crossbow / unarmed)
                 LogCall(N, a_this, a_src, a_tgt, a_wep);
             }
             static inline REL::Relocation<decltype(Fn)> orig;

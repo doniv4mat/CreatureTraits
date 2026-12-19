@@ -97,6 +97,13 @@ namespace CreatureTraits
         return t;
     }
 
+    const WeaponType* FindWeaponType(const std::string& a_lowerName)
+    {
+        if (!g_db) return nullptr;
+        const auto it = g_db->weaponTypes.find(a_lowerName);
+        return it == g_db->weaponTypes.end() ? nullptr : &it->second;
+    }
+
     bool IsSilverWeapon(const RE::TESObjectWEAP* a_weapon)
     {
         return a_weapon && (a_weapon->HasKeywordString("WeapMaterialSilver") || a_weapon->HasKeywordString("OCF_MatContainsSilver"));
