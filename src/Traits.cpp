@@ -171,6 +171,29 @@ namespace CreatureTraits
             a_db.raceById[Lower(e.raceId)] = std::move(e);
         }
         SKSE::log::info("Races.csv: {} races listed", a_db.raceById.size());
+
+        // ---- ActorRules.csv (optional): kind,pattern,profile ----
+        rows.clear();
+        if (ReadCsv(kDir / "ActorRules.csv", rows)) {
+            for (std::size_t r = 1; r < rows.size(); ++r) {
+                const auto& row = rows[r];
+                if (row.size() < 3) continue;
+                ActorRule ar;
+                const auto k = Lower(Trim(row[0]));
+                if (k == "keyword") ar.kind = ActorRule::Kind::Keyword;
+                else if (k == "namecontains") ar.kind = ActorRule::Kind::NameContains;
+                else { SKSE::log::warn("ActorRules.csv line {}: unknown kind '{}', ignored", r + 1, k); ++a_db.problems; continue; }
+                ar.pattern = Trim(row[1]);
+                ar.profile = Trim(row[2]);
+                if (ar.pattern.empty()) continue;
+                if (!a_db.profileByName.contains(Lower(ar.profile))) {
+                    SKSE::log::warn("ActorRules.csv line {}: unknown profile '{}', ignored", r + 1, ar.profile);
+                    ++a_db.problems; continue;
+                }
+                a_db.actorRules.push_back(std::move(ar));
+            }
+        }
+        SKSE::log::info("ActorRules.csv: {} rules", a_db.actorRules.size());
         return true;
     }
 

@@ -55,7 +55,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version              = { 0, 5, 0, 0 },
+    .Version              = { 0, 6, 0, 0 },
     .Name                 = "CreatureTraits",
     .Author               = "doniv4mat",
     .RuntimeCompatibility = SKSE::VersionIndependence::AddressLibrary)
@@ -65,7 +65,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
     SKSE::Init(a_skse);
     InitializeLogging();
     SKSE::AllocTrampoline(64);
-    SKSE::log::info("CreatureTraits v0.5.0 loading (resists + melee weapon damage scaling)");
+    SKSE::log::info("CreatureTraits v0.6.0 loading (resists + melee weapon damage + actor rules for ghosts)");
 
     CreatureTraits::InstallDamageHooks();
 

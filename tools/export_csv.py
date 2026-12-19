@@ -62,3 +62,14 @@ with open(os.path.join(out,'WeaponOverrides.csv'),'w',newline='',encoding='utf-8
         if W.cell(r,cp).value and W.cell(r,cov).value:
             w.writerow([W.cell(r,cp).value, W.cell(r,cid).value, W.cell(r,cov).value]); n+=1
 print(f'WeaponTypes.csv: {k} types, Rules.csv: {q} rules, WeaponOverrides.csv: {n} overrides')
+
+# Actor-level rules (ghosts etc. whose race is humanoid)
+if 'ActorRules' in wb.sheetnames:
+    AR = wb['ActorRules']
+    with open(os.path.join(out,'ActorRules.csv'),'w',newline='',encoding='utf-8') as f:
+        w = csv.writer(f); w.writerow(['kind','pattern','profile'])
+        z=0
+        for r in range(2, AR.max_row+1):
+            if AR.cell(r,1).value and AR.cell(r,2).value and AR.cell(r,3).value:
+                w.writerow([AR.cell(r,1).value, AR.cell(r,2).value, AR.cell(r,3).value]); z+=1
+    print(f'ActorRules.csv: {z} rules')

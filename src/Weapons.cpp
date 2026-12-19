@@ -1,5 +1,6 @@
 #include "Weapons.h"
 #include "WeaponDump.h"
+#include "Apply.h"
 
 namespace CreatureTraits
 {
@@ -122,10 +123,20 @@ namespace CreatureTraits
                         else cls = "UNCLASSIFIED";
                     } else if (form->As<RE::SpellItem>()) what = "spell";
                 }
+                if (what == "other" || what == "spell") return RE::BSEventNotifyControl::kContinue;  // keep the log readable: weapons only
                 if (a_ev->projectile) what += " (projectile)";
                 const char* tn = target->GetName();
+                std::string extra;
+                if (auto* actor = target->As<RE::Actor>()) {
+                    if (!ProfileForActor(actor)) {
+                        auto* race = actor->GetRace();
+                        auto* npc  = actor->GetActorBase();
+                        const bool ghostKw = (race && race->HasKeywordString("ActorTypeGhost")) || (npc && npc->HasKeywordString("ActorTypeGhost"));
+                        extra = std::format(" [UNMANAGED race {} ghostKeyword={}]", race && race->GetFormEditorID() ? race->GetFormEditorID() : "?", ghostKw ? "yes" : "no");
+                    }
+                }
                 ++g_lines;
-                SKSE::log::info("Hit: {} class [{}] -> {}{}{}{}{}", what, cls, tn ? tn : "?",
+                SKSE::log::info("Hit: {} class [{}] -> {}{}{}{}{}{}", what, cls, tn ? tn : "?", extra,
                     a_ev->flags.any(RE::TESHitEvent::Flag::kPowerAttack) ? " POWER" : "",
                     a_ev->flags.any(RE::TESHitEvent::Flag::kSneakAttack) ? " SNEAK" : "",
                     a_ev->flags.any(RE::TESHitEvent::Flag::kBashAttack) ? " BASH" : "",

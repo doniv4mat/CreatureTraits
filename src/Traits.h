@@ -45,8 +45,18 @@ namespace CreatureTraits
         std::string type;     // lowercase weapon type name
     };
 
+    // Actor-level rules for creatures whose RACE says nothing (e.g. ghosts that use a humanoid race).
+    struct ActorRule
+    {
+        enum class Kind { Keyword, NameContains };
+        Kind        kind = Kind::Keyword;
+        std::string pattern;  // lowercase
+        std::string profile;  // profile name
+    };
+
     struct Database
     {
+        std::vector<ActorRule>                        actorRules;
         std::vector<Rule>                             rules;          // sorted by priority (stable)
         std::unordered_map<std::string, WeaponType>   weaponTypes;    // lowercase type name
         std::unordered_map<std::string, std::string>  weaponByKey;    // overrides only: "plugin|LOCALID" (lowercase) -> lowercase type name

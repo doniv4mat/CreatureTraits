@@ -27,6 +27,9 @@ namespace CreatureTraits
         std::unordered_map<RE::FormID, const Profile*>           g_raceProfile;  // managed races only
         std::size_t                                              g_logged = 0, g_applied = 0, g_touched = 0, g_drift = 0;
         std::unordered_map<RE::FormID, bool>                     g_seen;  // actors already set once this session
+        std::unordered_set<RE::FormID>                           g_ruleRaces;   // races whose actors may be matched by ActorRules (humanoid / unassigned)
+        std::unordered_map<RE::FormID, const Profile*>           g_actorCache;  // actor -> profile from ActorRules (nullptr = no match)
+        std::size_t                                              g_ruleLogged = 0;
         constexpr std::size_t                                    kMaxLogLines = 150;
 
         void BuildRaceCache()
@@ -39,11 +42,14 @@ namespace CreatureTraits
                 const char* eid = race->GetFormEditorID();
                 if (!eid || !*eid) continue;
                 const auto it = g_db->raceById.find(Lower(eid));
-                if (it == g_db->raceById.end() || it->second.profile.empty()) continue;
+                if (it == g_db->raceById.end() || it->second.profile.empty()) { g_ruleRaces.insert(race->GetFormID()); continue; }
                 const auto pi = g_db->profileByName.find(Lower(it->second.profile));
                 if (pi == g_db->profileByName.end()) continue;
                 const Profile& p = g_db->profiles[pi->second];
-                if (!p.managed) continue;
+                if (!p.managed) {
+                    if (Lower(p.name).starts_with("no traits")) g_ruleRaces.insert(race->GetFormID());  // humanoid: ActorRules may apply
+                    continue;                                                                           // dragons etc. stay untouched
+                }
                 g_raceProfile[race->GetFormID()] = &p;
             }
             SKSE::log::info("Apply: {} managed races ready", g_raceProfile.size());
@@ -54,9 +60,9 @@ namespace CreatureTraits
             if (!a_actor || a_actor->IsPlayerRef()) return;
             auto* race = a_actor->GetRace();
             if (!race) return;
-            const auto it = g_raceProfile.find(race->GetFormID());
-            if (it == g_raceProfile.end()) return;
-            const Profile& prof = *it->second;
+            const Profile* pp = ProfileForActor(a_actor);
+            if (!pp) return;
+            const Profile& prof = *pp;
 
             const bool seenBefore = g_seen.contains(a_actor->GetFormID());
             g_seen[a_actor->GetFormID()] = true;
@@ -125,7 +131,37 @@ namespace CreatureTraits
         auto* race = a_actor->GetRace();
         if (!race) return nullptr;
         const auto it = g_raceProfile.find(race->GetFormID());
-        return it == g_raceProfile.end() ? nullptr : it->second;
+        if (it != g_raceProfile.end()) return it->second;
+        if (!g_db || g_db->actorRules.empty() || !g_ruleRaces.contains(race->GetFormID())) return nullptr;
+
+        // Actor-level rules (e.g. ghosts that use a humanoid race). Evaluated once per actor.
+        const auto ac = g_actorCache.find(a_actor->GetFormID());
+        if (ac != g_actorCache.end()) return ac->second;
+        const Profile* found = nullptr;
+        const char* nm = a_actor->GetName();
+        const std::string name = Lower(nm ? nm : "");
+        auto* npc = a_actor->GetActorBase();
+        for (const auto& r : g_db->actorRules) {
+            bool hit = false;
+            if (r.kind == ActorRule::Kind::Keyword) {
+                hit = race->HasKeywordString(r.pattern) || (npc && npc->HasKeywordString(r.pattern));
+            } else {
+                hit = !name.empty() && name.find(Lower(r.pattern)) != std::string::npos;
+            }
+            if (!hit) continue;
+            const auto pi = g_db->profileByName.find(Lower(r.profile));
+            if (pi != g_db->profileByName.end() && g_db->profiles[pi->second].managed) {
+                found = &g_db->profiles[pi->second];
+                if (g_ruleLogged < 100) {
+                    ++g_ruleLogged;
+                    SKSE::log::info("ActorRule: {} [{:08X}] race {} matched {} '{}' -> profile '{}'", nm ? nm : "?", a_actor->GetFormID(),
+                        race->GetFormEditorID() ? race->GetFormEditorID() : "?", r.kind == ActorRule::Kind::Keyword ? "keyword" : "name", r.pattern, found->name);
+                }
+            }
+            break;
+        }
+        g_actorCache[a_actor->GetFormID()] = found;
+        return found;
     }
 
     void StartApplying(const Database& a_db)
