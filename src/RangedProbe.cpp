@@ -63,7 +63,7 @@ namespace CreatureTraits
             static void Fn(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
             {
                 orig(a_this, a_src, a_tgt, a_wep, a_off);   // vanilla first
-                ApplyHitScaling(a_this, a_src, a_tgt, a_wep);  // then our scaling (bow / crossbow / unarmed)
+                ApplyHitScaling(a_this, a_src, a_tgt, a_wep, [&] { orig(a_this, a_src, a_tgt, a_wep, a_off); });  // then our scaling (bow / crossbow / unarmed)
                 LogCall(N, a_this, a_src, a_tgt, a_wep);
                 ProbeHit("extra", a_this, a_src, a_tgt, a_wep);
             }
@@ -152,36 +152,4 @@ namespace CreatureTraits
             a_hit->totalDamage, a_hit->physicalDamage, detail::Describe(a_hit));
     }
 
-    namespace
-    {
-        class MagicSink : public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>
-        {
-        public:
-            RE::BSEventNotifyControl ProcessEvent(const RE::TESMagicEffectApplyEvent* a_ev, RE::BSTEventSource<RE::TESMagicEffectApplyEvent>*) override
-            {
-                static std::atomic<int> s_n{ 0 };
-                if (!a_ev || s_n.load() >= 60) return RE::BSEventNotifyControl::kContinue;
-                auto* caster = a_ev->caster.get();
-                auto* target = a_ev->target.get();
-                if (!caster || !target || !caster->IsPlayerRef() || target->IsPlayerRef()) return RE::BSEventNotifyControl::kContinue;
-                auto* mgef = RE::TESForm::LookupByID<RE::EffectSetting>(a_ev->magicEffect);
-                if (!mgef) return RE::BSEventNotifyControl::kContinue;
-                ++s_n;
-                const char* en = mgef->GetName();
-                const char* tn = target->GetName();
-                SKSE::log::info("Probe magic: effect '{}' archetype={} skill(AV)={} -> '{}'",
-                    en ? en : "?", detail::ToInt(mgef->data.archetype), detail::ToInt(mgef->data.associatedSkill), tn ? tn : "?");
-                return RE::BSEventNotifyControl::kContinue;
-            }
-        };
-        MagicSink g_magicSink;
-    }
-
-    void StartMagicProbe()
-    {
-        if (auto* holder = RE::ScriptEventSourceHolder::GetSingleton()) {
-            holder->AddEventSink<RE::TESMagicEffectApplyEvent>(&g_magicSink);
-            SKSE::log::info("Probe: listening for magic effects the player applies (log only)");
-        }
-    }
 }

@@ -1,5 +1,6 @@
 #include "Apply.h"
 #include "WeaponDump.h"
+#include "Immunity.h"
 #include <chrono>
 #include <thread>
 
@@ -67,6 +68,7 @@ namespace CreatureTraits
             const bool seenBefore = g_seen.contains(a_actor->GetFormID());
             g_seen[a_actor->GetFormID()] = true;
             ++g_touched;
+            if (prof.value[kIllusion] && *prof.value[kIllusion] == 0) DispelIllusionEffects(a_actor);
             auto* owner = a_actor->AsActorValueOwner();
             if (!owner) return;
             for (const auto& r : kResists) {

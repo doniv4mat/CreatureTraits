@@ -2,6 +2,7 @@
 #include "Apply.h"
 #include "Weapons.h"
 #include "RangedProbe.h"
+#include <functional>
 
 namespace CreatureTraits
 {
@@ -34,13 +35,42 @@ namespace CreatureTraits
             return f;
         }
 
-        void Adjust(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
+
+        // Sneak state of the attacker (bit in actorState1). Compiles whichever way CommonLib spells it.
+        template <class A> bool GetSneakBit(A* a) { if constexpr (requires { a->actorState1.sneaking; }) return a->actorState1.sneaking != 0; else return false; }
+        template <class A> bool SetSneakBit(A* a, bool v) { if constexpr (requires { a->actorState1.sneaking = 1; }) { a->actorState1.sneaking = v ? 1 : 0; return true; } else return false; }
+        template <class H> bool IsSneakHit(H* h) { if constexpr (requires { H::Flag::kSneakAttack; h->flags.any(H::Flag::kSneakAttack); }) return h->flags.any(H::Flag::kSneakAttack); else return false; }
+
+        std::atomic<int> g_sneakLogged{ 0 };
+
+        // Sneak switch: a creature with sneak = 0 takes no sneak-attack bonus. The game bakes the bonus into the
+        // hit when HitData is filled in, so we fill it in AGAIN with the attacker's sneak bit cleared (and put it back).
+        void StripSneakBonus(const Profile& a_prof, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, const std::function<void()>& a_again)
+        {
+            if (!a_again || !a_prof.value[kSneak] || *a_prof.value[kSneak] != 0) return;
+            if (!IsSneakHit(a_hit)) return;
+            auto* atk = a_src ? a_src->As<RE::Actor>() : nullptr;
+            if (!atk) return;
+            const float before = a_hit->totalDamage;
+            const bool  was    = GetSneakBit(atk);
+            const bool  ok     = SetSneakBit(atk, false);
+            if (ok) { a_again(); SetSneakBit(atk, was); }
+            if (g_sneakLogged.load() < 60) {
+                ++g_sneakLogged;
+                const char* tn = a_tgt ? a_tgt->GetName() : nullptr;
+                SKSE::log::info("Sneak: bonus removed vs '{}' ({}): {:.1f} -> {:.1f}{}", tn ? tn : "?", a_prof.name, before, a_hit->totalDamage,
+                    !ok ? " [could not clear sneak state, nothing changed]" : (IsSneakHit(a_hit) ? " [STILL flagged sneak]" : ""));
+            }
+        }
+
+        void Adjust(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, const std::function<void()>& a_again)
         {
             if (!g_ready.load(std::memory_order_relaxed) || !a_hit || !a_tgt) return;
             auto* target = a_tgt->As<RE::Actor>();
             if (!target) return;
             const Profile* prof = ProfileForActor(target);  // null for player / unmanaged
             if (!prof) return;
+            StripSneakBonus(*prof, a_hit, a_src, a_tgt, a_again);
 
             RE::TESObjectWEAP* weapon  = nullptr;
             bool               unarmed = false;
@@ -83,13 +113,13 @@ namespace CreatureTraits
             {
                 _Pop1(a_this, a_src, a_tgt, a_wep, a_off);
                 ProbeHit("melee1", a_this, a_src, a_tgt, a_wep);
-                Adjust(a_this, a_src, a_tgt, a_wep);
+                Adjust(a_this, a_src, a_tgt, a_wep, [&] { _Pop1(a_this, a_src, a_tgt, a_wep, a_off); });
             }
             static void Pop2(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
             {
                 _Pop2(a_this, a_src, a_tgt, a_wep, a_off);
                 ProbeHit("melee2", a_this, a_src, a_tgt, a_wep);
-                Adjust(a_this, a_src, a_tgt, a_wep);
+                Adjust(a_this, a_src, a_tgt, a_wep, [&] { _Pop2(a_this, a_src, a_tgt, a_wep, a_off); });
             }
             static inline REL::Relocation<decltype(Pop1)> _Pop1;
             static inline REL::Relocation<decltype(Pop2)> _Pop2;
@@ -133,9 +163,9 @@ namespace CreatureTraits
         return true;
     }
 
-    void ApplyHitScaling(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
+    void ApplyHitScaling(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, const std::function<void()>& a_again)
     {
-        Adjust(a_hit, a_src, a_tgt, a_wep);
+        Adjust(a_hit, a_src, a_tgt, a_wep, a_again);
     }
 
     void EnableDamage(const Database& a_db)
