@@ -79,6 +79,24 @@ namespace CreatureTraits
             return !a_failed;
         }
 
+        template <class A>
+        bool CallReeval(A* a_actor)
+        {
+            if constexpr (requires { a_actor->EvaluatePackage(true, false); }) { a_actor->EvaluatePackage(true, false); return true; }
+            else if constexpr (requires { a_actor->EvaluatePackage(); }) { a_actor->EvaluatePackage(); return true; }
+            else return false;
+        }
+
+        // After a mind effect is removed, ask the creature to re-think what it is doing now. Fear in particular makes the
+        // AI start fleeing, and that decision can outlast the effect itself.
+        void SafeReeval(RE::Actor* a_actor)
+        {
+            __try {
+                CallReeval(a_actor);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+
         void DispelArchetypes(RE::Actor* a_actor, const std::vector<Arch>& a_types, const char* a_why, const char* a_effectName)
         {
             if (!a_actor || !g_active.load()) return;
@@ -98,6 +116,7 @@ namespace CreatureTraits
                     return;
                 }
             }
+            if (a_effectName) SafeReeval(a_actor);   // event path only
             if (a_effectName && g_logged.load() < kMaxLog) {
                 ++g_logged;
                 const char* an = a_actor->GetName();
@@ -125,8 +144,18 @@ namespace CreatureTraits
                 auto* actor = target->As<RE::Actor>();
                 if (!actor) return RE::BSEventNotifyControl::kContinue;
                 auto* mgef = RE::TESForm::LookupByID<RE::EffectSetting>(a_ev->magicEffect);
-                if (!IsMindEffect(mgef)) return RE::BSEventNotifyControl::kContinue;
+                if (!mgef) return RE::BSEventNotifyControl::kContinue;
                 if (!IsImmune(ProfileForActor(actor))) return RE::BSEventNotifyControl::kContinue;
+                if (!IsMindEffect(mgef)) {
+                    static std::atomic<int> s_unhandled{ 0 };
+                    if (mgef->data.associatedSkill == RE::ActorValue::kIllusion && s_unhandled.load() < 40) {
+                        ++s_unhandled;
+                        const char* an = actor->GetName();
+                        SKSE::log::info("Illusion: NOT handled (not Calm/Fear/Frenzy/Rally type): effect '{}' archetype={} on '{}'",
+                            mgef->GetName() ? mgef->GetName() : "?", ToInt(mgef->data.archetype), an ? an : "?");
+                    }
+                    return RE::BSEventNotifyControl::kContinue;
+                }
 
                 // Let the effect finish starting, then remove it on the main thread.
                 const auto handle = actor->GetHandle();
