@@ -133,6 +133,90 @@ namespace CreatureTraits
 
     namespace
     {
+        // Spell-level removal. Your overhaul's Fear / Courage / Fury spells carry extra effects of other types
+        // (Damage Magicka, Increase Damage, Damage Stamina) that the archetype sweep cannot see. Removing the whole
+        // spell from the creature removes all of them.
+        template <class MT, class S, class H>
+        bool CallDispelSpell(MT* a_mt, S* a_spell, H& a_caster)
+        {
+            if constexpr (requires { a_mt->DispelEffect(a_spell, a_caster); }) { a_mt->DispelEffect(a_spell, a_caster); return true; }
+            else return false;
+        }
+
+        bool SafeDispelSpell(RE::MagicTarget* a_mt, RE::SpellItem* a_spell, RE::ActorHandle& a_caster, bool& a_failed, bool& a_available)
+        {
+            a_failed = false;
+            a_available = true;
+            __try {
+                a_available = CallDispelSpell(a_mt, a_spell, a_caster);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                a_failed = true;
+            }
+            return !a_failed;
+        }
+
+        bool SpellHasMindEffect(const RE::SpellItem* a_spell)
+        {
+            if (!a_spell) return false;
+            for (auto* e : a_spell->effects) {
+                if (e && IsMindEffect(e->baseEffect)) return true;
+            }
+            return false;
+        }
+
+        class SpellHitSink : public RE::BSTEventSink<RE::TESHitEvent>
+        {
+        public:
+            RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent* a_ev, RE::BSTEventSource<RE::TESHitEvent>*) override
+            {
+                if (!a_ev || !g_active.load()) return RE::BSEventNotifyControl::kContinue;
+                auto* target = a_ev->target.get();
+                if (!target || target->IsPlayerRef()) return RE::BSEventNotifyControl::kContinue;
+                auto* actor = target->As<RE::Actor>();
+                if (!actor || !IsImmune(ProfileForActor(actor))) return RE::BSEventNotifyControl::kContinue;
+                auto* form = RE::TESForm::LookupByID(a_ev->source);
+                auto* spell = form ? form->As<RE::SpellItem>() : nullptr;
+                if (!spell || !SpellHasMindEffect(spell)) return RE::BSEventNotifyControl::kContinue;
+
+                auto* cause = a_ev->cause.get();
+                auto* caster = cause ? cause->As<RE::Actor>() : nullptr;
+                if (!caster) return RE::BSEventNotifyControl::kContinue;
+
+                const auto targetH = actor->GetHandle();
+                const auto casterH = caster->GetHandle();
+                const auto spellID = spell->GetFormID();
+                if (auto* t = SKSE::GetTaskInterface()) {
+                    t->AddTask([targetH, casterH, spellID] {
+                        if (!g_active.load()) return;
+                        auto a = targetH.get();
+                        auto* sp = RE::TESForm::LookupByID<RE::SpellItem>(spellID);
+                        if (!a || !sp) return;
+                        if (!a->GetParentCell() || !a->Is3DLoaded() || a->IsDead()) return;
+                        auto ch = casterH;
+                        bool failed = false, available = true;
+                        SafeDispelSpell(static_cast<RE::MagicTarget*>(a.get()), sp, ch, failed, available);
+                        if (failed || !available) {
+                            SKSE::log::error("Illusion guard: spell-level removal {}, that part switched off", failed ? "faulted" : "is not available");
+                            return;
+                        }
+                        SafeReeval(a.get());
+                        static std::atomic<int> s_n{ 0 };
+                        if (s_n.load() < 40) {
+                            ++s_n;
+                            const char* an = a->GetName();
+                            const char* sn = sp->GetName();
+                            SKSE::log::info("Illusion: whole spell '{}' removed from '{}'", sn ? sn : "?", an ? an : "?");
+                        }
+                    });
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+        SpellHitSink g_spellSink;
+    }
+
+    namespace
+    {
         class MagicSink : public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>
         {
         public:
@@ -187,6 +271,7 @@ namespace CreatureTraits
         SKSE::log::info("Illusion guard: ACTIVE for Calm/Fear/Frenzy/Rally ({} archetypes known), creatures with illusion=0 shed them", Mind().size());
         if (auto* holder = RE::ScriptEventSourceHolder::GetSingleton()) {
             holder->AddEventSink<RE::TESMagicEffectApplyEvent>(&g_sink);
+            holder->AddEventSink<RE::TESHitEvent>(&g_spellSink);
         }
     }
 }
