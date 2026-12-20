@@ -1,8 +1,6 @@
 #include "DamageHook.h"
 #include "Apply.h"
 #include "Weapons.h"
-#include "RangedProbe.h"
-#include <functional>
 
 namespace CreatureTraits
 {
@@ -36,37 +34,13 @@ namespace CreatureTraits
         }
 
 
-        // Sneak state of the attacker (bit in actorState1). Compiles whichever way CommonLib spells it.
-        template <class A> bool GetSneakBit(A* a) { if constexpr (requires { a->actorState1.sneaking; }) return a->actorState1.sneaking != 0; else return false; }
-        template <class A> bool SetSneakBit(A* a, bool v) { if constexpr (requires { a->actorState1.sneaking = 1; }) { a->actorState1.sneaking = v ? 1 : 0; return true; } else return false; }
-        template <class H> bool IsSneakHit(H* h) { if constexpr (requires { H::Flag::kSneakAttack; h->flags.any(H::Flag::kSneakAttack); }) return h->flags.any(H::Flag::kSneakAttack); else return false; }
-
-        std::atomic<int> g_sneakLogged{ 0 };
-
-        // Sneak switch (DIAGNOSTIC in v0.11): v0.10 re-ran the damage fill with the attacker's sneak bit cleared and the bonus
-        // stayed, so the game decides "sneak attack" somewhere else. This version only reports what it can see so the real
-        // switch can be found; it leaves damage as the game computed it.
-        void StripSneakBonus(const Profile& a_prof, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, const std::function<void()>& a_again)
-        {
-            (void)a_again;
-            if (!a_prof.value[kSneak] || *a_prof.value[kSneak] != 0) return;
-            if (!IsSneakHit(a_hit)) return;
-            auto* atk = a_src ? a_src->As<RE::Actor>() : nullptr;
-            if (!atk || g_sneakLogged.load() >= 12) return;
-            ++g_sneakLogged;
-            const char* tn = a_tgt ? a_tgt->GetName() : nullptr;
-            SKSE::log::info("Sneak (diagnostic, damage unchanged): sneak hit on sneak=0 creature '{}' ({}): total {:.1f}, attacker IsSneaking()={}, sneak bit={}",
-                tn ? tn : "?", a_prof.name, a_hit->totalDamage, atk->IsSneaking(), GetSneakBit(atk));
-        }
-
-        void Adjust(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, const std::function<void()>& a_again)
+        void Adjust(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
         {
             if (!g_ready.load(std::memory_order_relaxed) || !a_hit || !a_tgt) return;
             auto* target = a_tgt->As<RE::Actor>();
             if (!target) return;
             const Profile* prof = ProfileForActor(target);  // null for player / unmanaged
             if (!prof) return;
-            StripSneakBonus(*prof, a_hit, a_src, a_tgt, a_again);
 
             RE::TESObjectWEAP* weapon  = nullptr;
             bool               unarmed = false;
@@ -82,10 +56,15 @@ namespace CreatureTraits
             if (weapon && !ranged && !weapon->IsMelee()) return;
 
             const WeaponType* wt = unarmed ? FindWeaponType("unarmed") : ClassifyWeapon(weapon);
-            // Ranged: normal-weapon and silver rules are skipped for now (the arrow is not known at this point).
-            const bool silver = weapon && !ranged && IsSilverWeapon(weapon);
-            const bool ench   = weapon && !ranged && (a_wep->IsEnchanted() || weapon->formEnchanting != nullptr);
-            const float f = ComputeFactor(*prof, wt, silver, ench, ranged);
+            // Ranged: the arrow decides. For the player we read the loaded ammo: a plain arrow follows the normal-weapon
+            // rule, a silver arrow passes through and gets the silver bonus. If the ammo is unknown (e.g. an NPC archer),
+            // only the pierce resist applies.
+            const RE::TESAmmo* ammo = nullptr;
+            if (ranged && a_src && a_src->IsPlayerRef()) ammo = LoadedAmmo(a_src->As<RE::Actor>());
+            const bool silver = ranged ? (ammo && IsSilverAmmo(ammo)) : (weapon && IsSilverWeapon(weapon));
+            const bool skipNormal = ranged && !ammo;
+            const bool ench   = weapon && (a_wep->IsEnchanted() || weapon->formEnchanting != nullptr);
+            const float f = ComputeFactor(*prof, wt, silver, ench, skipNormal);
             if (std::fabs(f - 1.0f) < 0.001f) return;
 
             const float before = a_hit->totalDamage;
@@ -97,8 +76,9 @@ namespace CreatureTraits
                 const char* an = a_src ? a_src->GetName() : nullptr;
                 const char* wn = weapon ? weapon->GetName() : "(fists)";
                 const char* tn = target->GetName();
-                SKSE::log::info("Damage: {} '{}' [{}{}{}{}] -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f})",
-                    an ? an : "?", wn ? wn : "?", wt ? wt->name : "?", ranged ? ", ranged" : "", silver ? ", silver" : "", ench ? ", enchanted" : "",
+                const char* amn = ammo ? ammo->GetName() : nullptr;
+                SKSE::log::info("Damage: {} '{}' [{}{}{}{}{}] -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f})",
+                    an ? an : "?", wn ? wn : "?", wt ? wt->name : "?", ranged ? ", ranged" : "", ammo ? (std::string(", ammo ") + (amn ? amn : "?")).c_str() : "", silver ? ", silver" : "", ench ? ", enchanted" : "",
                     tn ? tn : "?", prof->name, f, before, a_hit->totalDamage);
             }
         }
@@ -108,14 +88,12 @@ namespace CreatureTraits
             static void Pop1(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
             {
                 _Pop1(a_this, a_src, a_tgt, a_wep, a_off);
-                ProbeHit("melee1", a_this, a_src, a_tgt, a_wep);
-                Adjust(a_this, a_src, a_tgt, a_wep, [&] { _Pop1(a_this, a_src, a_tgt, a_wep, a_off); });
+                Adjust(a_this, a_src, a_tgt, a_wep);
             }
             static void Pop2(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
             {
                 _Pop2(a_this, a_src, a_tgt, a_wep, a_off);
-                ProbeHit("melee2", a_this, a_src, a_tgt, a_wep);
-                Adjust(a_this, a_src, a_tgt, a_wep, [&] { _Pop2(a_this, a_src, a_tgt, a_wep, a_off); });
+                Adjust(a_this, a_src, a_tgt, a_wep);
             }
             static inline REL::Relocation<decltype(Pop1)> _Pop1;
             static inline REL::Relocation<decltype(Pop2)> _Pop2;
@@ -159,9 +137,9 @@ namespace CreatureTraits
         return true;
     }
 
-    void ApplyHitScaling(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, const std::function<void()>& a_again)
+    void ApplyHitScaling(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
     {
-        Adjust(a_hit, a_src, a_tgt, a_wep, a_again);
+        Adjust(a_hit, a_src, a_tgt, a_wep);
     }
 
     void EnableDamage(const Database& a_db)

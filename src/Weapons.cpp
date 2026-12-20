@@ -109,6 +109,31 @@ namespace CreatureTraits
         return a_weapon && (a_weapon->HasKeywordString("WeapMaterialSilver") || a_weapon->HasKeywordString("OCF_MatContainsSilver"));
     }
 
+    bool IsSilverAmmo(const RE::TESAmmo* a_ammo)
+    {
+        return a_ammo && (a_ammo->HasKeywordString("WeapMaterialSilver") || a_ammo->HasKeywordString("OCF_MatContainsSilver"));
+    }
+
+    const RE::TESAmmo* LoadedAmmo(RE::Actor* a_actor)
+    {
+        if (!a_actor) return nullptr;
+        static std::atomic<RE::FormID>        s_id{ 0 };
+        static std::atomic<std::uint64_t>     s_when{ 0 };
+        const std::uint64_t now = GetTickCount64();
+        if (now - s_when.load() < 500) {
+            const auto id = s_id.load();
+            return id ? RE::TESForm::LookupByID<RE::TESAmmo>(id) : nullptr;
+        }
+        RE::FormID found = 0;
+        auto       inv   = a_actor->GetInventory([](RE::TESBoundObject& a_obj) { return a_obj.Is(RE::FormType::Ammo); });
+        for (auto& [obj, entry] : inv) {
+            if (obj && entry.second && entry.second->IsWorn()) { found = obj->GetFormID(); break; }
+        }
+        s_id   = found;
+        s_when = now;
+        return found ? RE::TESForm::LookupByID<RE::TESAmmo>(found) : nullptr;
+    }
+
     namespace
     {
         class HitSink : public RE::BSTEventSink<RE::TESHitEvent>
@@ -138,13 +163,7 @@ namespace CreatureTraits
                         cls = "spell";
                     }
                 }
-                // Probe: keep a few spell/other lines so ranged can be told apart from magic; otherwise weapons/ammo only.
-                if (what == "other" || cls == "spell") {
-                    static int s_extra = 0;
-                    if (s_extra >= 25) return RE::BSEventNotifyControl::kContinue;
-                    ++s_extra;
-                    if (what == "other") what = std::format("other source {:08X}", a_ev->source);
-                }
+                if (what == "other" || cls == "spell") return RE::BSEventNotifyControl::kContinue;  // keep the log readable: weapons and ammo only
                 if (a_ev->projectile) what += " (projectile)";
                 const char* tn = target->GetName();
                 std::string extra;

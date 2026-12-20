@@ -1,6 +1,5 @@
 #include "Apply.h"
 #include "WeaponDump.h"
-#include "Immunity.h"
 #include <chrono>
 #include <thread>
 
@@ -57,7 +56,7 @@ namespace CreatureTraits
         }
 
         // a_sweep: true only from the 2-second sweep of fully loaded actors (the illusion guard must not touch actors still loading)
-        void ApplyToActor(RE::Actor* a_actor, bool a_sweep = false)
+        void ApplyToActor(RE::Actor* a_actor, [[maybe_unused]] bool a_sweep = false)
         {
             if (!a_actor || a_actor->IsPlayerRef()) return;
             auto* race = a_actor->GetRace();
@@ -69,7 +68,6 @@ namespace CreatureTraits
             const bool seenBefore = g_seen.contains(a_actor->GetFormID());
             g_seen[a_actor->GetFormID()] = true;
             ++g_touched;
-            if (a_sweep && prof.value[kIllusion] && *prof.value[kIllusion] == 0) DispelIllusionEffects(a_actor);
             auto* owner = a_actor->AsActorValueOwner();
             if (!owner) return;
             for (const auto& r : kResists) {
