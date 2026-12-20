@@ -56,7 +56,8 @@ namespace CreatureTraits
             SKSE::log::info("Apply: {} managed races ready", g_raceProfile.size());
         }
 
-        void ApplyToActor(RE::Actor* a_actor)
+        // a_sweep: true only from the 2-second sweep of fully loaded actors (the illusion guard must not touch actors still loading)
+        void ApplyToActor(RE::Actor* a_actor, bool a_sweep = false)
         {
             if (!a_actor || a_actor->IsPlayerRef()) return;
             auto* race = a_actor->GetRace();
@@ -68,7 +69,7 @@ namespace CreatureTraits
             const bool seenBefore = g_seen.contains(a_actor->GetFormID());
             g_seen[a_actor->GetFormID()] = true;
             ++g_touched;
-            if (prof.value[kIllusion] && *prof.value[kIllusion] == 0) DispelIllusionEffects(a_actor);
+            if (a_sweep && prof.value[kIllusion] && *prof.value[kIllusion] == 0) DispelIllusionEffects(a_actor);
             auto* owner = a_actor->AsActorValueOwner();
             if (!owner) return;
             for (const auto& r : kResists) {
@@ -110,7 +111,7 @@ namespace CreatureTraits
             auto* pc = RE::PlayerCharacter::GetSingleton();
             if (!pl || !pc || !pc->GetParentCell()) return;
             for (auto& h : pl->highActorHandles) {
-                if (auto a = h.get()) ApplyToActor(a.get());
+                if (auto a = h.get()) ApplyToActor(a.get(), true);
             }
         }
 

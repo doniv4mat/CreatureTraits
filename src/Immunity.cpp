@@ -33,6 +33,19 @@ namespace CreatureTraits
             }
         }
 
+        // Fetching the effect list can fault on an actor that is not fully set up. Catch it, switch the guard
+        // off for the rest of the session and say so in the log, rather than crash the game.
+        RE::BSSimpleList<RE::ActiveEffect*>* SafeGetList(RE::MagicTarget* a_mt, bool& a_failed)
+        {
+            a_failed = false;
+            __try {
+                return a_mt->GetActiveEffectList();
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                a_failed = true;
+                return nullptr;
+            }
+        }
+
         bool IsIllusion(const RE::EffectSetting* a_mgef)
         {
             return a_mgef && a_mgef->data.associatedSkill == RE::ActorValue::kIllusion;
@@ -47,8 +60,16 @@ namespace CreatureTraits
     void DispelIllusionEffects(RE::Actor* a_actor)
     {
         if (!a_actor || !g_active.load()) return;
+        // Only actors that are fully in the world (not mid-load, not dead).
+        if (!a_actor->GetParentCell() || !a_actor->Is3DLoaded() || a_actor->IsDead()) return;
         auto* mt = static_cast<RE::MagicTarget*>(a_actor);
-        auto* list = mt->GetActiveEffectList();
+        bool  failed = false;
+        auto* list = SafeGetList(mt, failed);
+        if (failed) {
+            g_active = false;
+            SKSE::log::error("Illusion guard: reading the active effect list faulted, guard switched OFF for this session");
+            return;
+        }
         if (!list) return;
         for (auto* ae : *list) {
             if (!ae) continue;
