@@ -1,6 +1,7 @@
 #include "DamageHook.h"
 #include "Apply.h"
 #include "Weapons.h"
+#include "RangedProbe.h"
 
 namespace CreatureTraits
 {
@@ -81,11 +82,13 @@ namespace CreatureTraits
             static void Pop1(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
             {
                 _Pop1(a_this, a_src, a_tgt, a_wep, a_off);
+                ProbeHit("melee1", a_this, a_src, a_tgt, a_wep);
                 Adjust(a_this, a_src, a_tgt, a_wep);
             }
             static void Pop2(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
             {
                 _Pop2(a_this, a_src, a_tgt, a_wep, a_off);
+                ProbeHit("melee2", a_this, a_src, a_tgt, a_wep);
                 Adjust(a_this, a_src, a_tgt, a_wep);
             }
             static inline REL::Relocation<decltype(Pop1)> _Pop1;

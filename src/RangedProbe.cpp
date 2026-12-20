@@ -1,12 +1,40 @@
 #include "RangedProbe.h"
 #include "DamageHook.h"
 
+namespace CreatureTraits::detail
+{
+    // Compile-time detection, so this builds whether or not a given HitData member exists in the CommonLib in use.
+    template <class H> constexpr bool HasSneakBonus = requires(H h) { h.sneakAttackBonus; };
+    template <class H> constexpr bool HasCritMult   = requires(H h) { h.criticalDamageMult; };
+    template <class H> constexpr bool HasFlags      = requires(H h) { h.flags.underlying(); };
+    template <class H> constexpr bool HasSneakFlag  = requires { H::Flag::kSneakAttack; };
+    template <class H> constexpr bool HasStagger    = requires(H h) { h.stagger; };
+
+    template <class E>
+    int ToInt(E e)
+    {
+        if constexpr (requires { e.underlying(); }) return static_cast<int>(e.underlying());
+        else return static_cast<int>(e);
+    }
+
+    template <class H>
+    std::string Describe(H* h)
+    {
+        std::string s;
+        if constexpr (HasSneakBonus<H>) s += std::format(" sneakAttackBonus={:.2f}", static_cast<float>(h->sneakAttackBonus));
+        if constexpr (HasCritMult<H>)   s += std::format(" criticalDamageMult={:.2f}", static_cast<float>(h->criticalDamageMult));
+        if constexpr (HasFlags<H>)      s += std::format(" flags=0x{:X}", static_cast<std::uint32_t>(h->flags.underlying()));
+        if constexpr (HasSneakFlag<H> && HasFlags<H>) s += h->flags.any(H::Flag::kSneakAttack) ? " [SNEAK FLAG SET]" : " [sneak flag clear]";
+        return s;
+    }
+}
+
 namespace CreatureTraits
 {
     namespace
     {
         constexpr int kSlots    = 6;
-        constexpr int kMaxLines = 60;
+        constexpr int kMaxLines = 25;
         std::atomic<int> g_lines{ 0 };
         std::uintptr_t   g_rva[kSlots]{};
 
@@ -37,6 +65,7 @@ namespace CreatureTraits
                 orig(a_this, a_src, a_tgt, a_wep, a_off);   // vanilla first
                 ApplyHitScaling(a_this, a_src, a_tgt, a_wep);  // then our scaling (bow / crossbow / unarmed)
                 LogCall(N, a_this, a_src, a_tgt, a_wep);
+                ProbeHit("extra", a_this, a_src, a_tgt, a_wep);
             }
             static inline REL::Relocation<decltype(Fn)> orig;
         };
@@ -94,6 +123,65 @@ namespace CreatureTraits
             InstallAt(n, site);
             SKSE::log::info("Probe: wrapper #{} installed at RVA 0x{:X}", n, g_rva[n]);
             ++n;
+        }
+    }
+}
+
+namespace CreatureTraits
+{
+    void LogHitDataFields()
+    {
+        using H = RE::HitData;
+        SKSE::log::info("Probe fields: HitData has sneakAttackBonus={} criticalDamageMult={} flags.underlying()={} Flag::kSneakAttack={} stagger={}",
+            detail::HasSneakBonus<H>, detail::HasCritMult<H>, detail::HasFlags<H>, detail::HasSneakFlag<H>, detail::HasStagger<H>);
+    }
+
+    void ProbeHit(const char* a_site, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
+    {
+        static std::atomic<int> s_sneak{ 0 }, s_normal{ 0 };
+        if (!a_hit || !a_src || !a_src->IsPlayerRef()) return;
+        auto* actor = a_src->As<RE::Actor>();
+        const bool sneaking = actor && actor->IsSneaking();
+        if (sneaking ? s_sneak.load() >= 40 : s_normal.load() >= 15) return;
+        ++(sneaking ? s_sneak : s_normal);
+
+        const char* tn = a_tgt ? a_tgt->GetName() : nullptr;
+        const char* wn = (a_wep && a_wep->object) ? a_wep->object->GetName() : "(fists)";
+        SKSE::log::info("Probe hit [{}] {} '{}' -> '{}': total {:.1f} physical {:.1f}{}",
+            a_site, sneaking ? "SNEAKING" : "standing", wn ? wn : "?", tn ? tn : "?",
+            a_hit->totalDamage, a_hit->physicalDamage, detail::Describe(a_hit));
+    }
+
+    namespace
+    {
+        class MagicSink : public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>
+        {
+        public:
+            RE::BSEventNotifyControl ProcessEvent(const RE::TESMagicEffectApplyEvent* a_ev, RE::BSTEventSource<RE::TESMagicEffectApplyEvent>*) override
+            {
+                static std::atomic<int> s_n{ 0 };
+                if (!a_ev || s_n.load() >= 60) return RE::BSEventNotifyControl::kContinue;
+                auto* caster = a_ev->caster.get();
+                auto* target = a_ev->target.get();
+                if (!caster || !target || !caster->IsPlayerRef() || target->IsPlayerRef()) return RE::BSEventNotifyControl::kContinue;
+                auto* mgef = RE::TESForm::LookupByID<RE::EffectSetting>(a_ev->magicEffect);
+                if (!mgef) return RE::BSEventNotifyControl::kContinue;
+                ++s_n;
+                const char* en = mgef->GetName();
+                const char* tn = target->GetName();
+                SKSE::log::info("Probe magic: effect '{}' archetype={} skill(AV)={} -> '{}'",
+                    en ? en : "?", detail::ToInt(mgef->data.archetype), detail::ToInt(mgef->data.associatedSkill), tn ? tn : "?");
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+        MagicSink g_magicSink;
+    }
+
+    void StartMagicProbe()
+    {
+        if (auto* holder = RE::ScriptEventSourceHolder::GetSingleton()) {
+            holder->AddEventSink<RE::TESMagicEffectApplyEvent>(&g_magicSink);
+            SKSE::log::info("Probe: listening for magic effects the player applies (log only)");
         }
     }
 }

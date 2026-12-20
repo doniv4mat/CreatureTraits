@@ -38,6 +38,7 @@ namespace
         CreatureTraits::DumpRaces(db);
         CreatureTraits::StartApplying(db);
         CreatureTraits::StartHitLog(db);
+        CreatureTraits::StartMagicProbe();
         CreatureTraits::EnableDamage(db);
     }
 
@@ -56,7 +57,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version              = { 0, 8, 0, 0 },
+    .Version              = { 0, 9, 0, 0 },
     .Name                 = "CreatureTraits",
     .Author               = "doniv4mat",
     .RuntimeCompatibility = SKSE::VersionIndependence::AddressLibrary)
@@ -66,10 +67,11 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
     SKSE::Init(a_skse);
     InitializeLogging();
     SKSE::AllocTrampoline(256);
-    SKSE::log::info("CreatureTraits v0.8.0 loading (resists + melee/ranged/unarmed weapon damage + actor rules)");
+    SKSE::log::info("CreatureTraits v0.9.0 loading (resists + melee/ranged/unarmed weapon damage + actor rules + sneak/illusion PROBES)");
 
     CreatureTraits::InstallDamageHooks();
     CreatureTraits::InstallRangedProbe();
+    CreatureTraits::LogHitDataFields();
 
     if (auto* messaging = SKSE::GetMessagingInterface()) {
         messaging->RegisterListener(OnSKSEMessage);

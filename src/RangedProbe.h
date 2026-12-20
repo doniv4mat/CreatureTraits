@@ -11,3 +11,14 @@ namespace CreatureTraits
     // Call after InstallDamageHooks(). Does nothing if Data\SKSE\Plugins\CreatureTraits\NoProbe.txt exists.
     void InstallRangedProbe();
 }
+
+namespace CreatureTraits
+{
+    // v0.9 PROBES (log only): what HitData holds on sneak attacks, and which magic effects land on creatures.
+    // Logs a line for the player's hits (first 40 sneaking hits and first 15 normal hits).
+    void ProbeHit(const char* a_site, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep);
+    // Listens for magic effects applied by the player (first 60) and logs school/archetype.
+    void StartMagicProbe();
+    // Writes which HitData fields exist in this CommonLib build.
+    void LogHitDataFields();
+}
