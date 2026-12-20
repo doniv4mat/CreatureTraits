@@ -34,6 +34,26 @@ namespace CreatureTraits
         }
 
 
+        std::atomic<std::uint32_t> g_lastScaledTarget{ 0 };
+        std::atomic<std::uint64_t> g_lastScaledTime{ 0 };
+
+        // Diagnostic: the damage that is finally taken off a creature's health. Shows how much real damage a hit did,
+        // and whether one of our scaled hits happened just before it.
+        struct HealthHook
+        {
+            static void Fn(RE::Actor* a_this, RE::Actor* a_attacker, float a_damage)
+            {
+                static std::atomic<int> s_n{ 0 };
+                if (a_attacker && a_attacker->IsPlayerRef() && a_this && ProfileForActor(a_this) && s_n.fetch_add(1) < 200) {
+                    const bool recent = g_lastScaledTarget.load() == a_this->GetFormID() && (GetTickCount64() - g_lastScaledTime.load()) < 1500;
+                    const char* tn = a_this->GetName();
+                    SKSE::log::info("Health: {} takes {:.2f} from player ({})", tn ? tn : "?", a_damage, recent ? "our scaled hit just before" : "NOT scaled by us");
+                }
+                _orig(a_this, a_attacker, a_damage);
+            }
+            static inline REL::Relocation<decltype(Fn)> _orig;
+        };
+
         // Diagnostic: every hit the player makes on an actor, with the reason it was (or was not) looked at.
         void Trace(int a_route, const char* a_why, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
         {
@@ -100,6 +120,8 @@ namespace CreatureTraits
                 return;
             }
 
+            g_lastScaledTarget = target->GetFormID();
+            g_lastScaledTime   = GetTickCount64();
             const float before = a_hit->totalDamage;
             a_hit->totalDamage    *= f;
             a_hit->physicalDamage *= f;
@@ -151,6 +173,27 @@ namespace CreatureTraits
         }
     }
 
+    namespace
+    {
+        template <class V>
+        void InstallVfunc(V& a_vtbl)
+        {
+            if constexpr (requires { a_vtbl.write_vfunc(0x104, HealthHook::Fn); }) {
+                HealthHook::_orig = a_vtbl.write_vfunc(0x104, HealthHook::Fn);
+                SKSE::log::info("HealthProbe: installed on Character::HandleHealthDamage");
+            } else {
+                SKSE::log::info("HealthProbe: not available in this build");
+            }
+        }
+
+        void InstallHealthProbe()
+        {
+            if (REL::Module::IsVR()) { SKSE::log::info("HealthProbe: skipped (VR)"); return; }
+            REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_Character[0] };
+            InstallVfunc(vtbl);
+        }
+    }
+
     bool InstallDamageHooks()
     {
         REL::Relocation<std::uintptr_t> populate{ RELOCATION_ID(42832, 44001) };
@@ -167,6 +210,7 @@ namespace CreatureTraits
         if (ok1) Hooks::_Pop1 = tramp.write_call<5>(site1, Hooks::Pop1);
         if (ok2) Hooks::_Pop2 = tramp.write_call<5>(site2, Hooks::Pop2);
         SKSE::log::info("DamageHook: installed ({} call site(s))", (ok1 ? 1 : 0) + (ok2 ? 1 : 0));
+        InstallHealthProbe();
         return true;
     }
 
