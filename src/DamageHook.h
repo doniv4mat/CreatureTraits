@@ -9,7 +9,7 @@ namespace CreatureTraits
     bool InstallDamageHooks();
 
     // Scales a finished HitData for a managed target (melee, bow/crossbow, unarmed). Does nothing until EnableDamage().
-    void ApplyHitScaling(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep);
+    void ApplyHitScaling(int a_route, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep);
 
     // Call after the data is loaded. Does nothing if NoDamage.txt or Disabled.txt exists.
     void EnableDamage(const Database& a_db);

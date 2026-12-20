@@ -35,25 +35,26 @@ namespace CreatureTraits
 
 
         // Diagnostic: every hit the player makes on an actor, with the reason it was (or was not) looked at.
-        void Trace(const char* a_why, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
+        void Trace(int a_route, const char* a_why, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
         {
             static std::atomic<int> s_n{ 0 };
-            if (!a_src || !a_src->IsPlayerRef() || !a_tgt) return;
-            if (s_n.fetch_add(1) >= 150) return;
+            if (!a_tgt) return;
+            if (a_src && !a_src->IsPlayerRef()) return;  // NPC-on-X hits are not interesting; a NULL attacker is
+            if (s_n.fetch_add(1) >= 200) return;
             const char* tn = a_tgt->GetName();
             const char* wn = (a_wep && a_wep->object) ? a_wep->object->GetName() : nullptr;
             auto proj = a_hit ? a_hit->sourceRef.get() : RE::NiPointer<RE::TESObjectREFR>{};
-            SKSE::log::info("Trace: {} | target '{}' | weapon '{}' | projectileRef {} | total {:.1f}", a_why, tn ? tn : "?", wn ? wn : "(none)", proj ? "set" : "empty", a_hit ? a_hit->totalDamage : 0.0f);
+            SKSE::log::info("Trace: route {} attacker {} | {} | target '{}' | weapon '{}' | projectileRef {} | total {:.1f}", a_route, a_src ? "player" : "NULL", a_why, tn ? tn : "?", wn ? wn : "(none)", proj ? "set" : "empty", a_hit ? a_hit->totalDamage : 0.0f);
         }
 
-        void Adjust(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
+        void Adjust(int a_route, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
         {
             if (!g_ready.load(std::memory_order_relaxed) || !a_hit || !a_tgt) return;
             auto* target = a_tgt->As<RE::Actor>();
             if (!target) return;
             const Profile* prof = ProfileForActor(target);  // null for player / unmanaged
-            if (!prof) { Trace("target has NO profile", a_hit, a_src, a_tgt, a_wep); return; }
-            Trace("seen", a_hit, a_src, a_tgt, a_wep);
+            if (!prof) { Trace(a_route, "target has NO profile", a_hit, a_src, a_tgt, a_wep); return; }
+            Trace(a_route, "seen", a_hit, a_src, a_tgt, a_wep);
 
             RE::TESObjectWEAP* weapon  = nullptr;
             bool               unarmed = false;
@@ -120,12 +121,12 @@ namespace CreatureTraits
             static void Pop1(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
             {
                 _Pop1(a_this, a_src, a_tgt, a_wep, a_off);
-                Adjust(a_this, a_src, a_tgt, a_wep);
+                Adjust(1, a_this, a_src, a_tgt, a_wep);
             }
             static void Pop2(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
             {
                 _Pop2(a_this, a_src, a_tgt, a_wep, a_off);
-                Adjust(a_this, a_src, a_tgt, a_wep);
+                Adjust(2, a_this, a_src, a_tgt, a_wep);
             }
             static inline REL::Relocation<decltype(Pop1)> _Pop1;
             static inline REL::Relocation<decltype(Pop2)> _Pop2;
@@ -169,9 +170,9 @@ namespace CreatureTraits
         return true;
     }
 
-    void ApplyHitScaling(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
+    void ApplyHitScaling(int a_route, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
     {
-        Adjust(a_hit, a_src, a_tgt, a_wep);
+        Adjust(a_route, a_hit, a_src, a_tgt, a_wep);
     }
 
     void EnableDamage(const Database& a_db)

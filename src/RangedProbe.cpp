@@ -14,7 +14,7 @@ namespace CreatureTraits
             static void Fn(RE::HitData* a_this, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, bool a_off)
             {
                 orig(a_this, a_src, a_tgt, a_wep, a_off);   // vanilla first
-                ApplyHitScaling(a_this, a_src, a_tgt, a_wep);  // then our scaling (bow / crossbow / unarmed)
+                ApplyHitScaling(10 + N, a_this, a_src, a_tgt, a_wep);  // then our scaling (bow / crossbow / unarmed)
             }
             static inline REL::Relocation<decltype(Fn)> orig;
         };
