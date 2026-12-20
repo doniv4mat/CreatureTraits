@@ -1,3 +1,4 @@
+#include <cctype>
 #include "Weapons.h"
 #include "WeaponDump.h"
 #include "Apply.h"
@@ -111,7 +112,20 @@ namespace CreatureTraits
 
     bool IsSilverAmmo(const RE::TESAmmo* a_ammo)
     {
-        return a_ammo && (a_ammo->HasKeywordString("WeapMaterialSilver") || a_ammo->HasKeywordString("OCF_MatContainsSilver"));
+        if (!a_ammo) return false;
+        // Keyword access differs between CommonLib builds; use it when it exists, else fall back to the name.
+        const auto byKeyword = [](const auto* a) -> int {
+            if constexpr (requires { a->HasKeywordString("x"); })
+                return (a->HasKeywordString("WeapMaterialSilver") || a->HasKeywordString("OCF_MatContainsSilver")) ? 1 : 0;
+            else
+                return -1;
+        }(a_ammo);
+        if (byKeyword == 1) return true;
+        const char* nm = a_ammo->GetName();
+        if (!nm) return false;
+        std::string n = nm;
+        for (auto& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return n.find("silver") != std::string::npos;
     }
 
     const RE::TESAmmo* LoadedAmmo(RE::Actor* a_actor)

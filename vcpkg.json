@@ -1,6 +1,6 @@
 {
   "name": "creature-traits",
-  "version-string": "0.12.0",
+  "version-string": "0.12.1",
   "builtin-baseline": "3895230f38e498525f2560a281223d12066fa74a",
   "dependencies": [
     "spdlog",

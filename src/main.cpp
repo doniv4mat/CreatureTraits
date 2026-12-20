@@ -56,7 +56,7 @@ namespace
 }
 
 SKSEPluginInfo(
-    .Version              = { 0, 12, 0, 0 },
+    .Version              = {0,12,1,0},
     .Name                 = "CreatureTraits",
     .Author               = "doniv4mat",
     .RuntimeCompatibility = SKSE::VersionIndependence::AddressLibrary)
@@ -66,7 +66,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
     SKSE::Init(a_skse);
     InitializeLogging();
     SKSE::AllocTrampoline(256);
-    SKSE::log::info("CreatureTraits v0.12.0 loading (resists + melee/ranged/unarmed weapon damage + actor rules)");
+    SKSE::log::info("CreatureTraits v0.12.1 loading (resists + melee/ranged/unarmed weapon damage + actor rules)");
 
     CreatureTraits::InstallDamageHooks();
     CreatureTraits::InstallRangedProbe();
