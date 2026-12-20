@@ -59,13 +59,31 @@ namespace CreatureTraits
             // Ranged: the arrow decides. For the player we read the loaded ammo: a plain arrow follows the normal-weapon
             // rule, a silver arrow passes through and gets the silver bonus. If the ammo is unknown (e.g. an NPC archer),
             // only the pierce resist applies.
+            // Best source: the projectile that is hitting (it remembers its own ammo). Fallback: the player's worn ammo.
             const RE::TESAmmo* ammo = nullptr;
-            if (ranged && a_src && a_src->IsPlayerRef()) ammo = LoadedAmmo(a_src->As<RE::Actor>());
+            const char*        ammoFrom = "none";
+            if (ranged) {
+                if (auto ref = a_hit->sourceRef.get(); ref && ref->Is(RE::FormType::ProjectileArrow)) {
+                    ammo = static_cast<RE::ArrowProjectile*>(ref.get())->GetProjectileRuntimeData().ammoSource;
+                    if (ammo) ammoFrom = "projectile";
+                }
+                if (!ammo && a_src && a_src->IsPlayerRef()) {
+                    ammo = LoadedAmmo(a_src->As<RE::Actor>());
+                    if (ammo) ammoFrom = "inventory";
+                }
+            }
             const bool silver = ranged ? (ammo && IsSilverAmmo(ammo)) : (weapon && IsSilverWeapon(weapon));
-            const bool skipNormal = ranged && !ammo;
+            const bool skipNormal = false;  // unknown ammo counts as a plain arrow
             const bool ench   = weapon && (a_wep->IsEnchanted() || weapon->formEnchanting != nullptr);
             const float f = ComputeFactor(*prof, wt, silver, ench, skipNormal);
-            if (std::fabs(f - 1.0f) < 0.001f) return;
+            if (std::fabs(f - 1.0f) < 0.001f) {
+                static std::atomic<int> s_noScale{ 0 };
+                if (ranged && s_noScale.fetch_add(1) < 60) {
+                    const char* tn = target->GetName();
+                    SKSE::log::info("NoScale: ranged '{}' ammo {} (from {}) -> {} profile '{}' factor 1.00", weapon->GetName(), ammo && ammo->GetName() ? ammo->GetName() : "?", ammoFrom, tn ? tn : "?", prof->name);
+                }
+                return;
+            }
 
             const float before = a_hit->totalDamage;
             a_hit->totalDamage    *= f;
@@ -78,7 +96,7 @@ namespace CreatureTraits
                 const char* tn = target->GetName();
                 const char* amn = ammo ? ammo->GetName() : nullptr;
                 SKSE::log::info("Damage: {} '{}' [{}{}{}{}{}] -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f})",
-                    an ? an : "?", wn ? wn : "?", wt ? wt->name : "?", ranged ? ", ranged" : "", ammo ? (std::string(", ammo ") + (amn ? amn : "?")).c_str() : "", silver ? ", silver" : "", ench ? ", enchanted" : "",
+                    an ? an : "?", wn ? wn : "?", wt ? wt->name : "?", ranged ? ", ranged" : "", ammo ? (std::string(", ammo ") + (amn ? amn : "?") + " via " + ammoFrom).c_str() : "", silver ? ", silver" : "", ench ? ", enchanted" : "",
                     tn ? tn : "?", prof->name, f, before, a_hit->totalDamage);
             }
         }
