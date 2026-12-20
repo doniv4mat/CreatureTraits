@@ -43,24 +43,20 @@ namespace CreatureTraits
 
         std::atomic<int> g_sneakLogged{ 0 };
 
-        // Sneak switch: a creature with sneak = 0 takes no sneak-attack bonus. The game bakes the bonus into the
-        // hit when HitData is filled in, so we fill it in AGAIN with the attacker's sneak bit cleared (and put it back).
+        // Sneak switch (DIAGNOSTIC in v0.11): v0.10 re-ran the damage fill with the attacker's sneak bit cleared and the bonus
+        // stayed, so the game decides "sneak attack" somewhere else. This version only reports what it can see so the real
+        // switch can be found; it leaves damage as the game computed it.
         void StripSneakBonus(const Profile& a_prof, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, const std::function<void()>& a_again)
         {
-            if (!a_again || !a_prof.value[kSneak] || *a_prof.value[kSneak] != 0) return;
+            (void)a_again;
+            if (!a_prof.value[kSneak] || *a_prof.value[kSneak] != 0) return;
             if (!IsSneakHit(a_hit)) return;
             auto* atk = a_src ? a_src->As<RE::Actor>() : nullptr;
-            if (!atk) return;
-            const float before = a_hit->totalDamage;
-            const bool  was    = GetSneakBit(atk);
-            const bool  ok     = SetSneakBit(atk, false);
-            if (ok) { a_again(); SetSneakBit(atk, was); }
-            if (g_sneakLogged.load() < 60) {
-                ++g_sneakLogged;
-                const char* tn = a_tgt ? a_tgt->GetName() : nullptr;
-                SKSE::log::info("Sneak: bonus removed vs '{}' ({}): {:.1f} -> {:.1f}{}", tn ? tn : "?", a_prof.name, before, a_hit->totalDamage,
-                    !ok ? " [could not clear sneak state, nothing changed]" : (IsSneakHit(a_hit) ? " [STILL flagged sneak]" : ""));
-            }
+            if (!atk || g_sneakLogged.load() >= 12) return;
+            ++g_sneakLogged;
+            const char* tn = a_tgt ? a_tgt->GetName() : nullptr;
+            SKSE::log::info("Sneak (diagnostic, damage unchanged): sneak hit on sneak=0 creature '{}' ({}): total {:.1f}, attacker IsSneaking()={}, sneak bit={}",
+                tn ? tn : "?", a_prof.name, a_hit->totalDamage, atk->IsSneaking(), GetSneakBit(atk));
         }
 
         void Adjust(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep, const std::function<void()>& a_again)
