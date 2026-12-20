@@ -34,13 +34,26 @@ namespace CreatureTraits
         }
 
 
+        // Diagnostic: every hit the player makes on an actor, with the reason it was (or was not) looked at.
+        void Trace(const char* a_why, RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
+        {
+            static std::atomic<int> s_n{ 0 };
+            if (!a_src || !a_src->IsPlayerRef() || !a_tgt) return;
+            if (s_n.fetch_add(1) >= 150) return;
+            const char* tn = a_tgt->GetName();
+            const char* wn = (a_wep && a_wep->object) ? a_wep->object->GetName() : nullptr;
+            auto proj = a_hit ? a_hit->sourceRef.get() : RE::NiPointer<RE::TESObjectREFR>{};
+            SKSE::log::info("Trace: {} | target '{}' | weapon '{}' | projectileRef {} | total {:.1f}", a_why, tn ? tn : "?", wn ? wn : "(none)", proj ? "set" : "empty", a_hit ? a_hit->totalDamage : 0.0f);
+        }
+
         void Adjust(RE::HitData* a_hit, RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_tgt, RE::InventoryEntryData* a_wep)
         {
             if (!g_ready.load(std::memory_order_relaxed) || !a_hit || !a_tgt) return;
             auto* target = a_tgt->As<RE::Actor>();
             if (!target) return;
             const Profile* prof = ProfileForActor(target);  // null for player / unmanaged
-            if (!prof) return;
+            if (!prof) { Trace("target has NO profile", a_hit, a_src, a_tgt, a_wep); return; }
+            Trace("seen", a_hit, a_src, a_tgt, a_wep);
 
             RE::TESObjectWEAP* weapon  = nullptr;
             bool               unarmed = false;
@@ -72,7 +85,8 @@ namespace CreatureTraits
                     if (ammo) ammoFrom = "inventory";
                 }
             }
-            const bool silver = ranged ? (ammo && IsSilverAmmo(ammo)) : (weapon && IsSilverWeapon(weapon));
+            static const bool s_silverBow = std::filesystem::exists("Data\\SKSE\\Plugins\\CreatureTraits\\SilverBowRule.txt");
+            const bool silver = (ranged && !s_silverBow) ? (ammo && IsSilverAmmo(ammo)) : (weapon && IsSilverWeapon(weapon));
             const bool skipNormal = false;  // unknown ammo counts as a plain arrow
             const bool ench   = weapon && (a_wep->IsEnchanted() || weapon->formEnchanting != nullptr);
             const float f = ComputeFactor(*prof, wt, silver, ench, skipNormal);
