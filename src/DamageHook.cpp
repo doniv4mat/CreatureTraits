@@ -37,19 +37,39 @@ namespace CreatureTraits
         std::atomic<std::uint32_t> g_lastScaledTarget{ 0 };
         std::atomic<std::uint64_t> g_lastScaledTime{ 0 };
 
-        // Diagnostic: the damage that is finally taken off a creature's health. Shows how much real damage a hit did,
-        // and whether one of our scaled hits happened just before it.
+        // Arrows and bolts: the damage that is finally taken off a creature's health does not follow the number in the
+        // hit data (log evidence: hit scaled to 1.5, health lost 975). So bow and crossbow hits are scaled HERE, at the
+        // last step, where every arrow ends up whichever route it took. Melee and fists are still scaled in the hit data.
         struct HealthHook
         {
             static void Fn(RE::Actor* a_this, RE::Actor* a_attacker, float a_damage)
             {
                 static std::atomic<int> s_n{ 0 };
-                if (a_attacker && a_attacker->IsPlayerRef() && a_this && ProfileForActor(a_this) && s_n.fetch_add(1) < 200) {
-                    const bool recent = g_lastScaledTarget.load() == a_this->GetFormID() && (GetTickCount64() - g_lastScaledTime.load()) < 1500;
-                    const char* tn = a_this->GetName();
-                    SKSE::log::info("Health: {} takes {:.2f} from player ({})", tn ? tn : "?", a_damage, recent ? "our scaled hit just before" : "NOT scaled by us");
+                float dmg = a_damage;
+                if (g_ready.load(std::memory_order_relaxed) && a_this && a_attacker && a_damage < 0.0f) {
+                    if (const Profile* prof = ProfileForActor(a_this)) {
+                        auto* entry  = a_attacker->GetEquippedEntryData(false);
+                        auto* weapon = (entry && entry->object) ? entry->object->As<RE::TESObjectWEAP>() : nullptr;
+                        if (weapon && (weapon->IsBow() || weapon->IsCrossbow())) {
+                            const RE::TESAmmo* ammo = a_attacker->IsPlayerRef() ? LoadedAmmo(a_attacker) : nullptr;
+                            static const bool s_silverBow = std::filesystem::exists("Data\\SKSE\\Plugins\\CreatureTraits\\SilverBowRule.txt");
+                            const bool silver = s_silverBow ? IsSilverWeapon(weapon) : (ammo && IsSilverAmmo(ammo));
+                            const bool ench   = entry->IsEnchanted() || weapon->formEnchanting != nullptr;
+                            const float f     = ComputeFactor(*prof, ClassifyWeapon(weapon), silver, ench, false);
+                            if (std::fabs(f - 1.0f) >= 0.001f) {
+                                dmg = a_damage * f;
+                                if (s_n.fetch_add(1) < 250) {
+                                    const char* tn = a_this->GetName();
+                                    const char* wn = weapon->GetName();
+                                    const char* an = ammo ? ammo->GetName() : nullptr;
+                                    SKSE::log::info("Shot: '{}' ammo {}{} -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f})", wn ? wn : "?", an ? an : "(unknown)", silver ? " [silver]" : "",
+                                        tn ? tn : "?", prof->name, f, a_damage, dmg);
+                                }
+                            }
+                        }
+                    }
                 }
-                _orig(a_this, a_attacker, a_damage);
+                _orig(a_this, a_attacker, dmg);
             }
             static inline REL::Relocation<decltype(Fn)> _orig;
         };
@@ -87,6 +107,7 @@ namespace CreatureTraits
                 unarmed = true;
             }
             const bool ranged = weapon && (weapon->IsBow() || weapon->IsCrossbow());
+            if (ranged) return;  // arrows and bolts are scaled in HealthHook (the hit data does not decide their damage)
             if (weapon && !ranged && !weapon->IsMelee()) return;
 
             const WeaponType* wt = unarmed ? FindWeaponType("unarmed") : ClassifyWeapon(weapon);
