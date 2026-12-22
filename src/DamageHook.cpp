@@ -65,7 +65,7 @@ namespace CreatureTraits
                                 dmg = a_damage * factor;
                                 wn = weapon->GetName();
                                 an = ammo ? ammo->GetName() : nullptr;
-                                pn = prof->name;
+                                pn = prof->name.c_str();
                             }
                         }
                     }
