@@ -65,12 +65,12 @@ namespace CreatureTraits
 
         struct Col { const char* header; Trait trait; int lo, hi; };
         constexpr Col kCols[] = {
-            { "slash",   kSlash,   -100, 99 },  { "pierce",  kPierce,  -100, 99 },  { "blunt",   kBlunt,   -100, 99 },
+            { "slash",   kSlash,   -100, 100 },  { "pierce",  kPierce,  -100, 100 },  { "blunt",   kBlunt,   -100, 100 },
             { "fire",    kFire,    -100, 100 }, { "frost",   kFrost,   -100, 100 }, { "shock",   kShock,   -100, 100 },
             { "magic",   kMagic,   -100, 100 }, { "poison",  kPoison,  -100, 100 }, { "disease", kDisease, -100, 100 },
             { "sneak",   kSneak,   0, 1 },      { "illusion",kIllusion,0, 1 },
             { "silver",  kSilver,  0, 100 },    { "sun",     kSun,     0, 100 },
-            { "normal",  kNormal,  0, 99 },     { "enchspecial", kEnchSpecial, 0, 1 },
+            { "normal",  kNormal,  0, 100 },     { "enchspecial", kEnchSpecial, 0, 1 },
         };
 
         int Col_(const std::vector<std::string>& a_head, const std::string& a_name)

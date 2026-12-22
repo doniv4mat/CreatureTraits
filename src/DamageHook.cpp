@@ -16,7 +16,7 @@ namespace CreatureTraits
             auto val = [&](Trait t) { return p.value[t].value_or(0); };
             auto fam = [&](Trait t) {
                 const int r = val(t);
-                return r >= 0 ? 1.0f - std::min(r, 99) / 100.0f : 1.0f + (-r) / 100.0f;
+                return r >= 0 ? 1.0f - std::min(r, 100) / 100.0f : 1.0f + (-r) / 100.0f;
             };
             float f = 1.0f;
             if (wt) {
@@ -27,7 +27,7 @@ namespace CreatureTraits
             }
             const int  normal  = val(kNormal);
             const bool special = silver || (val(kEnchSpecial) == 1 && enchanted);
-            if (normal > 0 && !special && !skipNormal) f *= 1.0f - std::min(normal, 99) / 100.0f;
+            if (normal > 0 && !special && !skipNormal) f *= 1.0f - std::min(normal, 100) / 100.0f;
             const int s = val(kSilver);
             if (silver && s > 0) f *= 1.0f + s / 100.0f;
             return f;
