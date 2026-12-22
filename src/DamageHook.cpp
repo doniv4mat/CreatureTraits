@@ -1,6 +1,8 @@
 #include "DamageHook.h"
 #include "Apply.h"
 #include "Weapons.h"
+#include <chrono>
+#include <thread>
 
 namespace CreatureTraits
 {
@@ -75,6 +77,22 @@ namespace CreatureTraits
                     const char* tn = a_this->GetName();
                     SKSE::log::info("Shot: '{}' ammo {}{} -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f})", wn ? wn : "?", an ? an : "(unknown)", silver ? " [silver]" : "",
                         tn ? tn : "?", pn ? pn : "?", factor, a_damage, dmg);
+                }
+                // Watch: when a hit is cut to (almost) nothing, read the creature's health on the game thread for ~2 s after it.
+                // Shows whether it still dies at once (second hit from another mod) or slowly (damage over time).
+                static std::atomic<int> s_watch{ 0 };
+                if (dmg != a_damage && factor <= 0.05f && s_watch.fetch_add(1) < 12) {
+                    const RE::FormID id = a_this->GetFormID();
+                    std::thread([id]() {
+                        for (int i = 1; i <= 14; ++i) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+                            SKSE::GetTaskInterface()->AddTask([id, i]() {
+                                auto* a = RE::TESForm::LookupByID<RE::Actor>(id);
+                                if (!a) return;
+                                SKSE::log::info("Watch +{}ms: {} health {:.0f}{}", i * 150, a->GetName() ? a->GetName() : "?", a->GetActorValue(RE::ActorValue::kHealth), a->IsDead() ? " DEAD" : "");
+                            });
+                        }
+                    }).detach();
                 }
                 _orig(a_this, a_attacker, dmg);
             }
