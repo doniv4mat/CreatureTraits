@@ -45,7 +45,12 @@ namespace CreatureTraits
             static void Fn(RE::Actor* a_this, RE::Actor* a_attacker, float a_damage)
             {
                 static std::atomic<int> s_n{ 0 };
-                float dmg = a_damage;
+                float       dmg = a_damage;
+                float       factor = 1.0f;
+                const char* wn = nullptr;
+                const char* an = nullptr;
+                const char* pn = nullptr;
+                bool        silver = false;
                 if (g_ready.load(std::memory_order_relaxed) && a_this && a_attacker && a_damage < 0.0f) {
                     if (const Profile* prof = ProfileForActor(a_this)) {
                         auto* entry  = a_attacker->GetEquippedEntryData(false);
@@ -53,23 +58,27 @@ namespace CreatureTraits
                         if (weapon && (weapon->IsBow() || weapon->IsCrossbow())) {
                             const RE::TESAmmo* ammo = a_attacker->IsPlayerRef() ? LoadedAmmo(a_attacker) : nullptr;
                             static const bool s_silverBow = std::filesystem::exists("Data\\SKSE\\Plugins\\CreatureTraits\\SilverBowRule.txt");
-                            const bool silver = s_silverBow ? IsSilverWeapon(weapon) : (ammo && IsSilverAmmo(ammo));
-                            const bool ench   = entry->IsEnchanted() || weapon->formEnchanting != nullptr;
-                            const float f     = ComputeFactor(*prof, ClassifyWeapon(weapon), silver, ench, false);
-                            if (std::fabs(f - 1.0f) >= 0.001f) {
-                                dmg = a_damage * f;
-                                if (s_n.fetch_add(1) < 250) {
-                                    const char* tn = a_this->GetName();
-                                    const char* wn = weapon->GetName();
-                                    const char* an = ammo ? ammo->GetName() : nullptr;
-                                    SKSE::log::info("Shot: '{}' ammo {}{} -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f})", wn ? wn : "?", an ? an : "(unknown)", silver ? " [silver]" : "",
-                                        tn ? tn : "?", prof->name, f, a_damage, dmg);
-                                }
+                            silver = s_silverBow ? IsSilverWeapon(weapon) : (ammo && IsSilverAmmo(ammo));
+                            const bool ench = entry->IsEnchanted() || weapon->formEnchanting != nullptr;
+                            factor = ComputeFactor(*prof, ClassifyWeapon(weapon), silver, ench, false);
+                            if (std::fabs(factor - 1.0f) >= 0.001f) {
+                                dmg = a_damage * factor;
+                                wn = weapon->GetName();
+                                an = ammo ? ammo->GetName() : nullptr;
+                                pn = prof->name;
                             }
                         }
                     }
                 }
+                const bool  scaled   = dmg != a_damage;
+                const float hpBefore = scaled ? a_this->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
                 _orig(a_this, a_attacker, dmg);
+                if (scaled && s_n.fetch_add(1) < 250) {
+                    const float hpAfter = a_this->GetActorValue(RE::ActorValue::kHealth);
+                    const char* tn = a_this->GetName();
+                    SKSE::log::info("Shot: '{}' ammo {}{} -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f}) | health {:.0f} -> {:.0f}{}", wn ? wn : "?", an ? an : "(unknown)", silver ? " [silver]" : "",
+                        tn ? tn : "?", pn ? pn : "?", factor, a_damage, dmg, hpBefore, hpAfter, a_this->IsDead() ? " DEAD" : "");
+                }
             }
             static inline REL::Relocation<decltype(Fn)> _orig;
         };
