@@ -201,11 +201,34 @@ namespace CreatureTraits
         HitSink g_sink;
     }
 
+    namespace
+    {
+        // Log only: which creatures die, to line up with the Shot: lines.
+        class DeathSink : public RE::BSTEventSink<RE::TESDeathEvent>
+        {
+        public:
+            RE::BSEventNotifyControl ProcessEvent(const RE::TESDeathEvent* a_ev, RE::BSTEventSource<RE::TESDeathEvent>*) override
+            {
+                static int s_n = 0;
+                if (!a_ev || !a_ev->dead || s_n >= 120) return RE::BSEventNotifyControl::kContinue;
+                auto* killer = a_ev->actorKiller.get();
+                if (!killer || !killer->IsPlayerRef()) return RE::BSEventNotifyControl::kContinue;
+                auto*       dying = a_ev->actorDying.get();
+                const char* nm    = dying ? dying->GetName() : nullptr;
+                ++s_n;
+                SKSE::log::info("Died: {} (killed by player)", nm ? nm : "?");
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+        DeathSink g_deathSink;
+    }
+
     void StartHitLog(const Database& a_db)
     {
         g_db = &a_db;
         if (auto* holder = RE::ScriptEventSourceHolder::GetSingleton()) {
             holder->AddEventSink<RE::TESHitEvent>(&g_sink);
+            holder->AddEventSink<RE::TESDeathEvent>(&g_deathSink);
             SKSE::log::info("HitLog: listening for player hits (log only)");
         }
     }

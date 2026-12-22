@@ -70,15 +70,13 @@ namespace CreatureTraits
                         }
                     }
                 }
-                const bool  scaled   = dmg != a_damage;
-                const float hpBefore = scaled ? a_this->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-                _orig(a_this, a_attacker, dmg);
-                if (scaled && s_n.fetch_add(1) < 250) {
-                    const float hpAfter = a_this->GetActorValue(RE::ActorValue::kHealth);
+                // Log BEFORE the original runs: the creature may die and be torn down inside it, so nothing of a_this is touched afterwards.
+                if (dmg != a_damage && s_n.fetch_add(1) < 250) {
                     const char* tn = a_this->GetName();
-                    SKSE::log::info("Shot: '{}' ammo {}{} -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f}) | health {:.0f} -> {:.0f}{}", wn ? wn : "?", an ? an : "(unknown)", silver ? " [silver]" : "",
-                        tn ? tn : "?", pn ? pn : "?", factor, a_damage, dmg, hpBefore, hpAfter, a_this->IsDead() ? " DEAD" : "");
+                    SKSE::log::info("Shot: '{}' ammo {}{} -> {} profile '{}': x{:.2f} ({:.1f} -> {:.1f})", wn ? wn : "?", an ? an : "(unknown)", silver ? " [silver]" : "",
+                        tn ? tn : "?", pn ? pn : "?", factor, a_damage, dmg);
                 }
+                _orig(a_this, a_attacker, dmg);
             }
             static inline REL::Relocation<decltype(Fn)> _orig;
         };
