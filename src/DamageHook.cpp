@@ -2,6 +2,7 @@
 #include "Apply.h"
 #include "Weapons.h"
 #include <chrono>
+#include <memory>
 #include <thread>
 
 namespace CreatureTraits
@@ -82,14 +83,22 @@ namespace CreatureTraits
                 // Shows whether it still dies at once (second hit from another mod) or slowly (damage over time).
                 static std::atomic<int> s_watch{ 0 };
                 if (dmg != a_damage && factor <= 0.05f && s_watch.fetch_add(1) < 12) {
-                    const RE::FormID id = a_this->GetFormID();
-                    std::thread([id]() {
-                        for (int i = 1; i <= 14; ++i) {
+                    const RE::FormID id   = a_this->GetFormID();
+                    auto             done = std::make_shared<std::atomic<bool>>(false);
+                    std::thread([id, done]() {
+                        for (int i = 1; i <= 14 && !done->load(); ++i) {
                             std::this_thread::sleep_for(std::chrono::milliseconds(150));
-                            SKSE::GetTaskInterface()->AddTask([id, i]() {
+                            SKSE::GetTaskInterface()->AddTask([id, i, done]() {
+                                if (done->load()) return;
                                 auto* a = RE::TESForm::LookupByID<RE::Actor>(id);
-                                if (!a) return;
-                                SKSE::log::info("Watch +{}ms: {} health {:.0f}{}", i * 150, a->GetName() ? a->GetName() : "?", a->GetActorValue(RE::ActorValue::kHealth), a->IsDead() ? " DEAD" : "");
+                                if (!a || a->IsDeleted() || !a->Is3DLoaded()) { done->store(true); return; }
+                                // A dying or dead creature has no AI process left: reading its values crashes. Look at the life state only.
+                                if (static_cast<int>(a->actorState1.lifeState) != 0) {
+                                    SKSE::log::info("Watch +{}ms: dying/dead", i * 150);
+                                    done->store(true);
+                                    return;
+                                }
+                                SKSE::log::info("Watch +{}ms: health {:.0f}", i * 150, a->GetActorValue(RE::ActorValue::kHealth));
                             });
                         }
                     }).detach();
