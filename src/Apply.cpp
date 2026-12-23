@@ -1,5 +1,6 @@
 #include "Apply.h"
 #include "WeaponDump.h"
+#include "DamageHook.h"
 #include <chrono>
 #include <thread>
 
@@ -96,7 +97,7 @@ namespace CreatureTraits
             RE::BSEventNotifyControl ProcessEvent(const RE::TESObjectLoadedEvent* a_ev, RE::BSTEventSource<RE::TESObjectLoadedEvent>*) override
             {
                 if (a_ev && a_ev->loaded) {
-                    if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(a_ev->formID)) ApplyToActor(actor);
+                    if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(a_ev->formID)) { InstallHealthDeltaProbe(actor); ApplyToActor(actor); }
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }

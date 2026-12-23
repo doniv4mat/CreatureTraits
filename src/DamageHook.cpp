@@ -4,6 +4,7 @@
 #include <chrono>
 #include <memory>
 #include <thread>
+#include <windows.h>
 
 namespace CreatureTraits
 {
@@ -37,6 +38,54 @@ namespace CreatureTraits
         }
 
 
+
+        // ---- Diagnostic (v0.14.0): who really takes health off a creature? ----
+        thread_local bool            t_inHealth = false;     // true while our HandleHealthDamage hook is running the original
+        std::atomic<std::uint32_t>   g_shotId{ 0 };          // last target of a player hit seen by HandleHealthDamage
+        std::atomic<std::int64_t>    g_shotTick{ 0 };        // when (ms, steady clock)
+
+        std::int64_t NowMs()
+        {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+
+        std::string Where(void* a_addr)
+        {
+            HMODULE m = nullptr;
+            if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(a_addr), &m) && m) {
+                wchar_t buf[MAX_PATH]{};
+                GetModuleFileNameW(m, buf, MAX_PATH);
+                const auto name = std::filesystem::path(buf).filename().string();
+                return std::format("{}+0x{:X}", name, reinterpret_cast<std::uintptr_t>(a_addr) - reinterpret_cast<std::uintptr_t>(m));
+            }
+            return "?";
+        }
+
+        using ModFn = void (*)(RE::ActorValueOwner*, RE::ACTOR_VALUE_MODIFIER, RE::ActorValue, float);
+        ModFn                g_modOrig = nullptr;
+        std::atomic<bool>    g_modInstalled{ false };
+
+        // Sits on ActorValueOwner::ModActorValue (the call every health change goes through). Logs, never changes anything,
+        // and touches nothing of the actor except its form id (a plain field read).
+        void ModProbe(RE::ActorValueOwner* a_this, RE::ACTOR_VALUE_MODIFIER a_mod, RE::ActorValue a_av, float a_value)
+        {
+            static std::atomic<int> s_n{ 0 };
+            if (a_av == RE::ActorValue::kHealth && a_value < -5.0f && a_this && g_ready.load(std::memory_order_relaxed)) {
+                const auto* actor = reinterpret_cast<const RE::Actor*>(reinterpret_cast<std::uintptr_t>(a_this) - 0xB0);
+                const RE::FormID id = actor->GetFormID();
+                if (id != 0x14 && s_n.fetch_add(1) < 300) {
+                    void*  fr[8]{};
+                    const USHORT cnt = CaptureStackBackTrace(1, 8, fr, nullptr);
+                    std::string chain;
+                    for (USHORT i = 0; i < cnt; ++i) { chain += Where(fr[i]); chain += i + 1 < cnt ? " < " : ""; }
+                    const auto since = NowMs() - g_shotTick.load();
+                    SKSE::log::info("HealthDelta: actor {:08X} modifier {} value {:.1f} | inOurHook {} | lastShotTarget {} {}ms ago | {}",
+                        id, static_cast<int>(a_mod), a_value, t_inHealth ? 1 : 0, g_shotId.load() == id ? "SAME" : "other", since, chain);
+                }
+            }
+            g_modOrig(a_this, a_mod, a_av, a_value);
+        }
+
         std::atomic<std::uint32_t> g_lastScaledTarget{ 0 };
         std::atomic<std::uint64_t> g_lastScaledTime{ 0 };
 
@@ -48,6 +97,11 @@ namespace CreatureTraits
             static void Fn(RE::Actor* a_this, RE::Actor* a_attacker, float a_damage)
             {
                 static std::atomic<int> s_n{ 0 };
+                InstallHealthDeltaProbe(a_this);
+                if (a_this && a_attacker && a_attacker->IsPlayerRef() && a_damage < 0.0f) {
+                    g_shotId.store(a_this->GetFormID());
+                    g_shotTick.store(NowMs());
+                }
                 float       dmg = a_damage;
                 float       factor = 1.0f;
                 const char* wn = nullptr;
@@ -103,7 +157,9 @@ namespace CreatureTraits
                         }
                     }).detach();
                 }
+                t_inHealth = true;
                 _orig(a_this, a_attacker, dmg);
+                t_inHealth = false;
             }
             static inline REL::Relocation<decltype(Fn)> _orig;
         };
@@ -247,6 +303,22 @@ namespace CreatureTraits
             REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_Character[0] };
             InstallVfunc(vtbl);
         }
+    }
+
+    void InstallHealthDeltaProbe(RE::Actor* a_actor)
+    {
+        if (g_modInstalled.load() || !a_actor || a_actor->IsPlayerRef() || REL::Module::IsVR()) return;
+        if (a_actor->GetFormType() != RE::FormType::ActorCharacter) return;
+        if (g_modInstalled.exchange(true)) return;
+        auto* avo  = static_cast<RE::ActorValueOwner*>(a_actor);
+        auto* slot = *reinterpret_cast<std::uintptr_t**>(avo) + 6;   // vfunc 06 = ModActorValue
+        g_modOrig  = reinterpret_cast<ModFn>(*slot);
+        const std::uintptr_t fn = reinterpret_cast<std::uintptr_t>(&ModProbe);
+        DWORD oldProt = 0;
+        if (!VirtualProtect(slot, sizeof(fn), PAGE_READWRITE, &oldProt)) { SKSE::log::error("HealthDelta probe: cannot unprotect vtable, skipped"); g_modOrig = nullptr; return; }
+        *slot = fn;
+        VirtualProtect(slot, sizeof(fn), oldProt, &oldProt);
+        SKSE::log::info("HealthDelta probe: installed on ModActorValue (original {})", Where(reinterpret_cast<void*>(g_modOrig)));
     }
 
     bool InstallDamageHooks()
