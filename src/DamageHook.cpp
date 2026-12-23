@@ -63,6 +63,7 @@ namespace CreatureTraits
 
         using ModFn = void (*)(RE::ActorValueOwner*, RE::ACTOR_VALUE_MODIFIER, RE::ActorValue, float);
         ModFn                g_modOrig = nullptr;
+        std::uintptr_t       g_avoOffset = 0;   // distance from an Actor to its ActorValueOwner part, measured at run time
         std::atomic<bool>    g_modInstalled{ false };
 
         // Sits on ActorValueOwner::ModActorValue (the call every health change goes through). Logs, never changes anything,
@@ -71,7 +72,7 @@ namespace CreatureTraits
         {
             static std::atomic<int> s_n{ 0 };
             if (a_av == RE::ActorValue::kHealth && a_value < -5.0f && a_this && g_ready.load(std::memory_order_relaxed)) {
-                const auto* actor = reinterpret_cast<const RE::Actor*>(reinterpret_cast<std::uintptr_t>(a_this) - 0xB0);
+                const auto* actor = reinterpret_cast<const RE::Actor*>(reinterpret_cast<std::uintptr_t>(a_this) - g_avoOffset);
                 const RE::FormID id = actor->GetFormID();
                 if (id != 0x14 && s_n.fetch_add(1) < 300) {
                     void*  fr[8]{};
@@ -310,7 +311,11 @@ namespace CreatureTraits
         if (g_modInstalled.load() || !a_actor || a_actor->IsPlayerRef() || REL::Module::IsVR()) return;
         if (a_actor->GetFormType() != RE::FormType::ActorCharacter) return;
         if (g_modInstalled.exchange(true)) return;
-        auto* avo  = static_cast<RE::ActorValueOwner*>(a_actor);
+        // Same accessor Apply.cpp uses (it works there); a plain static_cast gave the wrong sub-object and crashed in v0.14.0.
+        auto* avo = a_actor->AsActorValueOwner();
+        const auto off = avo ? reinterpret_cast<std::uintptr_t>(avo) - reinterpret_cast<std::uintptr_t>(a_actor) : 0;
+        if (off < 0x80 || off > 0xE0) { SKSE::log::error("HealthDelta probe: unexpected ActorValueOwner offset 0x{:X}, skipped", off); return; }
+        g_avoOffset = off;
         auto* slot = *reinterpret_cast<std::uintptr_t**>(avo) + 6;   // vfunc 06 = ModActorValue
         g_modOrig  = reinterpret_cast<ModFn>(*slot);
         const std::uintptr_t fn = reinterpret_cast<std::uintptr_t>(&ModProbe);
