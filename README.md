@@ -1,5 +1,10 @@
 # CreatureTraits
 
+## v0.16.0
+- Silver ammo: while silver arrows/bolts are equipped the player carries the keyword `CT_SilverAmmo` (from Creature_Traits.esp).
+  The arrow-resist perks check it on the attacker, so silver ammo is not reduced from any bow or crossbow.
+  Needs the new Creature_Traits.esp (log line "SilverAmmo: listening for ammo equip" confirms it was found).
+
 ## v0.15.0
 - Arrows and bolts are scaled in the hit data again (same place as melee). This only works while no other mod rewrites
   arrow damage afterwards: keep the critical-damage mods (Comprehensive Critical Damage Fix, Critical Hits Tweak) OFF,
