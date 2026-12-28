@@ -1,5 +1,16 @@
 # CreatureTraits
 
+## v0.17.0
+- Needs the new Creature_Traits.esp and CT_Perks_DISTR.ini (delete CT_ArrowResist_DISTR.ini).
+- Arrow/bolt perks now separate bow and crossbow (columns `bow` / `crossbow` in Profiles.csv; blank = pierce), give silver weapon OR silver ammo
+  one silver bonus (the profile's `silver` value) and still apply pierce to silver.
+- Sneak rule: profiles with sneak = 0 get the marker perk CT_NoSneak; the DLL adds the perk CT_SneakGate to the player, which sets the
+  sneak-attack multiplier to 1 against marked targets.
+- The DLL keeps two keywords on the player: CT_SilverAmmo and CT_Crossbow (log lines "Markers: ...").
+
+## v0.16.1
+- SilverAmmo: keyword lookup also falls back to the editor ID, and the log says whether Creature_Traits.esp is loaded and whether CT_SilverAmmo was found.
+
 ## v0.16.0
 - Silver ammo: while silver arrows/bolts are equipped the player carries the keyword `CT_SilverAmmo` (from Creature_Traits.esp).
   The arrow-resist perks check it on the attacker, so silver ammo is not reduced from any bow or crossbow.
